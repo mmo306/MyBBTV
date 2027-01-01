@@ -19,8 +19,8 @@ android {
         applicationId = "com.mmo306.mybbtv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.0.3"
+        versionCode = 13
+        versionName = "2.1.0"
     }
 
     flavorDimensions += "abi"
@@ -96,5 +96,6 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
 }

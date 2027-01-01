@@ -18,7 +18,7 @@
         android:usesCleartextTraffic="true">
 
         <activity
-            android:name=".ui.HomeActivity"
+            android:name=".ui.FeedActivity"
             android:exported="true"
             android:screenOrientation="landscape">
             <intent-filter>
@@ -27,10 +27,6 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <activity
-            android:name=".ui.FeedActivity"
-            android:screenOrientation="landscape" />
 
         <activity
             android:name=".ui.MineActivity"

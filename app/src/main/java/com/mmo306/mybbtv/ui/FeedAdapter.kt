@@ -46,6 +46,7 @@ class FeedAdapter(
         const val A_SUBTITLE = 11
         const val A_SPEED = 12
         const val A_EPISODES = 13
+        const val A_STRIP_TOGGLE = 14
     }
 
     val liked = HashSet<String>()
@@ -109,6 +110,17 @@ class FeedAdapter(
         bindButton(vh.btnSpeed, A_SPEED)
         bindButton(vh.btnQuality, A_QUALITY)
         bindButton(vh.btnSettings, A_SETTINGS)
+        bindButton(vh.tvUpTag, A_STRIP_TOGGLE)
+        val circles = listOf(vh.btnFollow, vh.btnLike, vh.btnDislike, vh.btnFav, vh.btnDanmaku, vh.btnEpisodes)
+        circles.forEach { it.nextFocusDownId = R.id.seekBar }
+        vh.seekBar.nextFocusUpId = R.id.btnLike
+        vh.seekBar.nextFocusDownId = R.id.btnAuto
+        listOf(vh.btnAuto, vh.btnSubtitle, vh.btnSpeed, vh.btnQuality, vh.btnSettings).forEach {
+            it.nextFocusUpId = R.id.seekBar
+            it.nextFocusDownId = R.id.tvUpTag
+        }
+        vh.tvUpTag.nextFocusUpId = R.id.btnAuto
+        vh.tvUpTag.nextFocusDownId = R.id.rvRelated
         vh.seekBar.setOnFocusChangeListener { v, focused ->
             v.animate().scaleY(if (focused) 2.4f else 1f).setDuration(110).start()
         }
@@ -187,7 +199,11 @@ class FeedAdapter(
         val meta = ArrayList<String>()
         meta.add("@" + item.ownerName.ifBlank { "UP主" })
         if (item.viewCount > 0) meta.add(formatCount(item.viewCount) + "播放")
-        if (item.danmakuCount > 0) meta.add(formatCount(item.danmakuCount) + "弹幕")
+        if (Prefs.showViewers && item.viewers.isNotBlank()) {
+            meta.add(item.viewers + "人正在看")
+        } else if (item.danmakuCount > 0) {
+            meta.add(formatCount(item.danmakuCount) + "弹幕")
+        }
         holder.tvMeta.text = meta.joinToString(" · ")
         holder.tvLoadingTitle.text = item.title
         holder.tvLoadingMeta.text = meta.joinToString(" · ")

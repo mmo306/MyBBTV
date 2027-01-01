@@ -14,7 +14,7 @@ object MpdBuilder {
 
     private val NORMAL_AUDIO_IDS = setOf(30216, 30232, 30280)
 
-    fun build(dash: JsonObject, desiredQn: Int, fallbackDurationSec: Long, preferBackup: Boolean = false, preferCodec: Int = 0): String {
+    fun build(dash: JsonObject, desiredQn: Int, fallbackDurationSec: Long, preferBackup: Boolean = false, preferCodec: Int = 0, cdnPref: Int = 0): String {
         val videos = dash.arr("video").objects()
         val audios = dash.arr("audio").objects()
         if (videos.isEmpty()) throw IOException("无视频流")
@@ -23,7 +23,9 @@ object MpdBuilder {
         val bestId = pool.maxOf { it.int("id") }
         val same = pool.filter { it.int("id") == bestId }
         val v = when (preferCodec) {
+            1 -> same.firstOrNull { it.int("codecid") == 7 } ?: same.first()
             2 -> same.firstOrNull { it.int("codecid") == 12 } ?: same.firstOrNull { it.int("codecid") == 7 } ?: same.first()
+            3 -> same.firstOrNull { it.int("codecid") == 13 } ?: same.firstOrNull { it.int("codecid") == 7 } ?: same.first()
             else -> same.firstOrNull { it.int("codecid") == 7 } ?: same.firstOrNull { it.int("codecid") == 12 } ?: same.first()
         }
 
@@ -54,7 +56,7 @@ object MpdBuilder {
         val fr = v.str("frameRate").ifEmpty { v.str("frame_rate") }
         if (fr.isNotBlank()) sb.append(" frameRate=\"").append(esc(fr)).append("\"")
         sb.append(">\n")
-        appendBaseUrls(sb, v, preferBackup)
+        appendBaseUrls(sb, v, preferBackup, cdnPref)
         appendSegmentBase(sb, v)
         sb.append("      </Representation>\n")
         sb.append("    </AdaptationSet>\n")
@@ -66,7 +68,7 @@ object MpdBuilder {
             .append(" bandwidth=\"").append(a.long("bandwidth")).append("\"")
             .append(" codecs=\"").append(esc(a.str("codecs").ifEmpty { "mp4a.40.2" })).append("\"")
             .append(">\n")
-        appendBaseUrls(sb, a, preferBackup)
+        appendBaseUrls(sb, a, preferBackup, cdnPref)
         appendSegmentBase(sb, a)
         sb.append("      </Representation>\n")
         sb.append("    </AdaptationSet>\n")
@@ -75,7 +77,7 @@ object MpdBuilder {
         return sb.toString()
     }
 
-    private fun appendBaseUrls(sb: StringBuilder, stream: JsonObject, preferBackup: Boolean) {
+    private fun appendBaseUrls(sb: StringBuilder, stream: JsonObject, preferBackup: Boolean, cdnPref: Int) {
         val primary = stream.str("baseUrl").ifEmpty { stream.str("base_url") }
         val backups = ArrayList<String>()
         val arr = if (stream.has("backupUrl")) stream.arr("backupUrl") else stream.arr("backup_url")
@@ -93,10 +95,19 @@ object MpdBuilder {
             if (primary.isNotEmpty()) urls.add(primary)
             urls.addAll(backups)
         }
-        // 优先使用常规 CDN（upos 等），把 mcdn / PCDN 节点排到最后，避免电视端连慢节点
-        val sorted = urls.sortedBy { u ->
-            if (u.contains("mcdn") || u.contains(":8082") || u.contains("pcdn")) 1 else 0
+        // 排序：按 CDN 偏好 → 排除 mcdn/PCDN 慢节点（放最后）
+        val wantOg = when (cdnPref) {
+            1 -> "ali"
+            2 -> "hw"
+            3 -> "cos"
+            else -> ""
         }
+        fun score(u: String): Int {
+            if (u.contains("mcdn") || u.contains(":8082") || u.contains("pcdn")) return 10
+            if (wantOg.isEmpty()) return 0
+            return if (u.contains("og=" + wantOg) || u.contains("/" + wantOg + "/")) 0 else 2
+        }
+        val sorted = urls.sortedBy { score(it) }
         for (u in sorted.take(3)) {
             sb.append("        <BaseURL>").append(esc(u)).append("</BaseURL>\n")
         }

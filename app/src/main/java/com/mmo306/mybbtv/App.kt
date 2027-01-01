@@ -4,6 +4,7 @@ import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.mmo306.mybbtv.net.Api
+import com.mmo306.mybbtv.ui.PlayerSources
 
 class App : Application(), ImageLoaderFactory {
 
@@ -11,6 +12,7 @@ class App : Application(), ImageLoaderFactory {
         super.onCreate()
         Api.init(this)
         Prefs.init(this)
+        PlayerSources.init(this)
     }
 
     override fun newImageLoader(): ImageLoader =

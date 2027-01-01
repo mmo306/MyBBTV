@@ -37,8 +37,11 @@ class MineActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var funcs = ArrayList<Func>()
 
+    private var attachedScale = 100
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(ScreenScaler.wrap(newBase))
+        attachedScale = com.mmo306.mybbtv.Prefs.appScale
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

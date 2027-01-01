@@ -21,8 +21,11 @@ import kotlinx.coroutines.launch
 
 class SearchActivity : Activity() {
 
+    private var attachedScale = 100
+
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(ScreenScaler.wrap(newBase))
+        attachedScale = com.mmo306.mybbtv.Prefs.appScale
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -118,5 +121,10 @@ class SearchActivity : Activity() {
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (attachedScale != 0 && com.mmo306.mybbtv.Prefs.appScale != attachedScale) recreate()
     }
 }

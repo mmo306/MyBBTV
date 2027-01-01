@@ -21,7 +21,7 @@ object ScreenScaler {
             } catch (_: Throwable) {
                 1f
             }
-            val targetDensity = w / DESIGN_WIDTH_DP * (1f / scale)
+            val targetDensity = w / DESIGN_WIDTH_DP * scale
             val cfg = Configuration(base.resources.configuration)
             val dpi = (targetDensity * 160f).toInt()
             cfg.densityDpi = dpi

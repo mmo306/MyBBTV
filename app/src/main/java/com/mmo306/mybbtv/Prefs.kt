@@ -31,6 +31,19 @@ object Prefs {
         get() = sp.getBoolean("danmaku_color", true)
         set(v) = sp.edit().putBoolean("danmaku_color", v).apply()
 
+    /** 弹幕不透明度百分比 */
+    var danmakuOpacity: Int
+        get() = sp.getInt("danmaku_opacity", 90)
+        set(v) = sp.edit().putInt("danmaku_opacity", v.coerceIn(20, 100)).apply()
+
+    var danmakuBlock: String
+        get() = sp.getString("danmaku_block", "") ?: ""
+        set(v) = sp.edit().putString("danmaku_block", v).apply()
+
+    var subtitleOn: Boolean
+        get() = sp.getBoolean("subtitle_on", true)
+        set(v) = sp.edit().putBoolean("subtitle_on", v).apply()
+
     var autoNext: Boolean
         get() = sp.getBoolean("auto_next", true)
         set(v) = sp.edit().putBoolean("auto_next", v).apply()
@@ -49,46 +62,119 @@ object Prefs {
         get() = sp.getInt("line", 0)
         set(v) = sp.edit().putInt("line", v.coerceIn(0, 1)).apply()
 
-    /** 解码偏好：0 自动（优先 AVC） 1 优先 AVC 2 优先 HEVC */
-    var preferCodec: Int
-        get() = sp.getInt("prefer_codec", 0)
-        set(v) = sp.edit().putInt("prefer_codec", v.coerceIn(0, 2)).apply()
+    /** 免登录 1080P（try_look） */
+    var tryLook: Boolean
+        get() = sp.getBoolean("try_look", true)
+        set(v) = sp.edit().putBoolean("try_look", v).apply()
 
-    /** 缓冲时长：0 短 1 中 2 长 */
-    var bufferLevel: Int
-        get() = sp.getInt("buffer_level", 1)
-        set(v) = sp.edit().putInt("buffer_level", v.coerceIn(0, 2)).apply()
-
-    var alwaysProgress: Boolean
-        get() = sp.getBoolean("always_progress", true)
-        set(v) = sp.edit().putBoolean("always_progress", v).apply()
-
-    /** 弹幕不透明度百分比 40/60/80/100 */
-    var danmakuOpacity: Int
-        get() = sp.getInt("danmaku_opacity", 90)
-        set(v) = sp.edit().putInt("danmaku_opacity", v.coerceIn(20, 100)).apply()
-
-    /** 弹幕屏蔽词，逗号分隔 */
-    var danmakuBlock: String
-        get() = sp.getString("danmaku_block", "") ?: ""
-        set(v) = sp.edit().putString("danmaku_block", v).apply()
-
-    /** 界面缩放百分比 90/100/110 */
-    var appScale: Int
-        get() = sp.getInt("app_scale", 100)
-        set(v) = sp.edit().putInt("app_scale", v.coerceIn(80, 130)).apply()
-
-    var subtitleOn: Boolean
-        get() = sp.getBoolean("subtitle_on", true)
-        set(v) = sp.edit().putBoolean("subtitle_on", v).apply()
+    /** 首页推荐来源：0 Web 端 1 桌面端/PC 2 App 端 */
+    var feedSource: Int
+        get() = sp.getInt("feed_source", 0)
+        set(v) = sp.edit().putInt("feed_source", v.coerceIn(0, 2)).apply()
 
     var pageSize: Int
         get() = sp.getInt("page_size", 10)
         set(v) = sp.edit().putInt("page_size", v.coerceIn(5, 20)).apply()
 
+    /** 解码偏好：0 自动（优先 AVC） 1 优先 AVC 2 优先 HEVC 3 优先 AV1 */
+    var preferCodec: Int
+        get() = sp.getInt("prefer_codec", 0)
+        set(v) = sp.edit().putInt("prefer_codec", v.coerceIn(0, 3)).apply()
+
+    /** 开启硬解（默认开） */
+    var hwDecode: Boolean
+        get() = sp.getBoolean("hw_decode", true)
+        set(v) = sp.edit().putBoolean("hw_decode", v).apply()
+
+    /** CDN 选择：0 自动 1 阿里云(ali) 2 华为云(hw) 3 腾讯云(cos) */
+    var cdn: Int
+        get() = sp.getInt("cdn", 0)
+        set(v) = sp.edit().putInt("cdn", v.coerceIn(0, 3)).apply()
+
+    /** 缓冲时长（秒） */
+    var bufferSec: Int
+        get() = sp.getInt("buffer_sec", 16)
+        set(v) = sp.edit().putInt("buffer_sec", v.coerceIn(5, 120)).apply()
+
+    /** 最大缓存大小（MB，默认 100MB 适配普通电视） */
+    var cacheSizeMB: Int
+        get() = sp.getInt("cache_size_mb", 100)
+        set(v) = sp.edit().putInt("cache_size_mb", v.coerceIn(20, 2048)).apply()
+
+    var alwaysProgress: Boolean
+        get() = sp.getBoolean("always_progress", true)
+        set(v) = sp.edit().putBoolean("always_progress", v).apply()
+
+    /** 展示同时在看人数 */
+    var showViewers: Boolean
+        get() = sp.getBoolean("show_viewers", true)
+        set(v) = sp.edit().putBoolean("show_viewers", v).apply()
+
+    /** 空降助手（自动跳过赞助/片头片尾片段） */
+    var sponsorBlock: Boolean
+        get() = sp.getBoolean("sponsor_block", false)
+        set(v) = sp.edit().putBoolean("sponsor_block", v).apply()
+
+    var sponsorToast: Boolean
+        get() = sp.getBoolean("sponsor_toast", true)
+        set(v) = sp.edit().putBoolean("sponsor_toast", v).apply()
+
+    /** 启用 HTTP/2（默认关，老设备走 HTTP/1.1 更稳） */
+    var http2: Boolean
+        get() = sp.getBoolean("http2", false)
+        set(v) = sp.edit().putBoolean("http2", v).apply()
+
+    /** 连接重试次数（0 禁用） */
+    var retryCount: Int
+        get() = sp.getInt("retry_count", 1)
+        set(v) = sp.edit().putInt("retry_count", v.coerceIn(0, 5)).apply()
+
+    /** 连接重试间隔（毫秒） */
+    var retryIntervalMs: Int
+        get() = sp.getInt("retry_interval", 400)
+        set(v) = sp.edit().putInt("retry_interval", v.coerceIn(100, 5000)).apply()
+
+    /** 代理 host:port，空表示不用 */
+    var proxy: String
+        get() = sp.getString("proxy", "") ?: ""
+        set(v) = sp.edit().putString("proxy", v.trim()).apply()
+
+    /** 界面缩放百分比 */
+    var appScale: Int
+        get() = sp.getInt("app_scale", 100)
+        set(v) = sp.edit().putInt("app_scale", v.coerceIn(80, 130)).apply()
+
     fun danmakuTextSp(): Float = when (danmakuSize) {
         0 -> 17f
         2 -> 25f
         else -> 21f
+    }
+
+    // ---------------- 记忆播放进度 ----------------
+
+    fun progressOf(bvid: String): Long {
+        if (bvid.isEmpty()) return 0L
+        return sp.getLong("prog_" + bvid, 0L)
+    }
+
+    fun saveProgress(bvid: String, ms: Long) {
+        if (bvid.isEmpty()) return
+        try {
+            val e = sp.edit().putLong("prog_" + bvid, ms.coerceAtLeast(0L))
+            // 简单限制：最多保留最近 500 条进度
+            if (sp.all.size > 900) {
+                val keys = sp.all.keys.filter { it.startsWith("prog_") }
+                if (keys.size > 500) {
+                    keys.take(keys.size - 500).forEach { e.remove(it) }
+                }
+            }
+            e.apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun clearProgress(bvid: String) {
+        if (bvid.isEmpty()) return
+        sp.edit().remove("prog_" + bvid).apply()
     }
 }

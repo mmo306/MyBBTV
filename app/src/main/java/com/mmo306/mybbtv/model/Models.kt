@@ -20,7 +20,8 @@ data class VideoItem(
     val favCount: Long = 0,
     val danmakuCount: Long = 0,
     val viewCount: Long = 0,
-    val pubdate: Long = 0
+    val pubdate: Long = 0,
+    val viewers: String = ""
 ) : Serializable
 
 data class PlayData(

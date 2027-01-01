@@ -4,20 +4,25 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.fixCover
 import com.mmo306.mybbtv.formatCount
 import com.mmo306.mybbtv.model.PlayData
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.player.Danmaku
 import com.mmo306.mybbtv.player.DanmakuParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -27,23 +32,52 @@ object Api {
     private lateinit var prefs: SharedPreferences
     private var buvidChecked = false
 
-    val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .cookieJar(CookieStore)
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
-            .addInterceptor { chain ->
-                val req = chain.request().newBuilder()
-                    .header("User-Agent", UA)
-                    .header("Referer", "https://www.bilibili.com/")
-                    .header("Accept", "application/json, text/plain, */*")
-                    .build()
-                chain.proceed(req)
-            }
-            .build()
+    const val APP_UA = "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/Pixel 6 mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/13 network/2"
+
+    private var cachedClient: OkHttpClient? = null
+    private var clientKey: String = ""
+
+    val client: OkHttpClient
+        get() {
+            val key = Prefs.http2.toString() + "|" + Prefs.proxy
+            val c = cachedClient
+            if (c != null && key == clientKey) return c
+            val b = OkHttpClient.Builder()
+                .cookieJar(CookieStore)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .writeTimeout(12, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
+                .addInterceptor { chain ->
+                    val req = chain.request().newBuilder()
+                        .header("User-Agent", UA)
+                        .header("Referer", "https://www.bilibili.com/")
+                        .header("Accept", "application/json, text/plain, */*")
+                        .build()
+                    chain.proceed(req)
+                }
+            if (!Prefs.http2) b.protocols(listOf(Protocol.HTTP_1_1))
+            val px = parseProxy()
+            if (px != null) b.proxy(px)
+            val nc = b.build()
+            cachedClient = nc
+            clientKey = key
+            return nc
+        }
+
+    private fun parseProxy(): Proxy? {
+        val s = Prefs.proxy
+        if (s.isEmpty()) return null
+        val i = s.lastIndexOf(':')
+        if (i <= 0) return null
+        val host = s.substring(0, i).trim()
+        val port = s.substring(i + 1).trim().toIntOrNull() ?: return null
+        return try {
+            Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun init(ctx: Context) {
@@ -67,16 +101,31 @@ object Api {
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private suspend fun getJson(url: String): JsonObject = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(url).build()
-        client.newCall(req).execute().use { resp ->
-            val text = resp.body?.string() ?: ""
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+        var lastErr: IOException? = null
+        val attempts = Prefs.retryCount.coerceIn(0, 5) + 1
+        for (a in 1..attempts) {
             try {
-                JsonParser.parseString(text).asJsonObject
-            } catch (e: Exception) {
-                throw IOException("接口返回异常")
+                val req = Request.Builder().url(url).build()
+                client.newCall(req).execute().use { resp ->
+                    val text = resp.body?.string() ?: ""
+                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                    try {
+                        return@withContext JsonParser.parseString(text).asJsonObject
+                    } catch (e: Exception) {
+                        throw IOException("接口返回异常")
+                    }
+                }
+            } catch (e: IOException) {
+                lastErr = e
+                if (a < attempts) {
+                    try {
+                        Thread.sleep((Prefs.retryIntervalMs.toLong()) * a)
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
+        throw lastErr ?: IOException("网络异常")
     }
 
     private suspend fun api(
@@ -174,8 +223,23 @@ object Api {
 
     // ---------------- feeds ----------------
 
-    /** 首页推荐流（wbi 签名接口），每次返回 10 条 */
-    suspend fun feedRcmd(idx: Int, ps: Int = 10): List<VideoItem> {
+    /** 首页推荐流：按设置选择来源（0 Web 端 / 1 桌面端 PC / 2 App 端） */
+    suspend fun feedRcmd(idx: Int, ps: Int = 10, source: Int = Prefs.feedSource): List<VideoItem> {
+        return when (source) {
+            1 -> feedRcmdDesktop(idx, ps)
+            2 -> try {
+                val l = feedRcmdApp(idx)
+                if (l.isNotEmpty()) l else feedRcmdWeb(idx, ps)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                feedRcmdWeb(idx, ps)
+            }
+            else -> feedRcmdWeb(idx, ps)
+        }
+    }
+
+    private suspend fun feedRcmdWeb(idx: Int, ps: Int): List<VideoItem> {
         val r = api(
             "https://api.bilibili.com", "/x/web-interface/wbi/index/top/feed/rcmd",
             linkedMapOf(
@@ -193,6 +257,142 @@ object Api {
         return r.obj("data").arr("item").objects()
             .filter { it.str("goto") == "av" }
             .map { parseVideo(it) }
+    }
+
+    /** 桌面端 / PC：同一公开网页接口，按 Windows 客户端首页的参数组合请求 */
+    private suspend fun feedRcmdDesktop(idx: Int, ps: Int): List<VideoItem> {
+        val r = api(
+            "https://api.bilibili.com", "/x/web-interface/wbi/index/top/feed/rcmd",
+            linkedMapOf(
+                "plat" to "1",
+                "feed_version" to "V1",
+                "ps" to ps.toString(),
+                "fresh_idx" to idx.toString(),
+                "fresh_type" to (if (idx <= 1) "0" else "4"),
+                "x_num" to "3",
+                "y_num" to "4",
+                "pc_wx_install" to "0",
+                "pc_wx_gm_install" to "0"
+            ),
+            signed = true
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "推荐加载失败" })
+        return r.obj("data").arr("item").objects()
+            .filter { it.str("goto") == "av" }
+            .map { parseVideo(it) }
+    }
+
+    /** App 端推荐流 */
+    private suspend fun feedRcmdApp(idx: Int): List<VideoItem> {
+        val params = linkedMapOf(
+            "build" to "8430300", "c_locale" to "zh_CN", "channel" to "master", "column" to "2",
+            "device" to "phone", "device_name" to "android", "device_type" to "0",
+            "disable_rcmd" to "0", "flush" to "8", "fnval" to "976", "fnver" to "0",
+            "force_host" to "2", "fourk" to "1", "guidance" to "1", "https_url_req" to "1",
+            "idx" to idx.toString(), "mobi_app" to "android_i", "network" to "wifi",
+            "platform" to "android", "player_net" to "1",
+            "pull" to (if (idx <= 1) "true" else "false"), "qn" to "32",
+            "recsys_mode" to "0", "s_locale" to "zh_CN", "splash_id" to "", "voice_balance" to "0"
+        )
+        val url = "https://api.bilibili.com/x/v2/feed/index?" + params.entries.joinToString("&") { (k, v) -> enc(k) + "=" + enc(v) }
+        val root = withContext(Dispatchers.IO) {
+            val req = Request.Builder().url(url)
+                .header("User-Agent", APP_UA)
+                .header("buvid", CookieStore.get("buvid3") ?: "")
+                .header("fp_local", "1111111111111111111111111111111111111111111111111111111111111111")
+                .header("fp_remote", "1111111111111111111111111111111111111111111111111111111111111111")
+                .header("session_id", "11111111")
+                .header("env", "prod")
+                .header("app-key", "android_hd")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val text = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                try {
+                    JsonParser.parseString(text).asJsonObject
+                } catch (e: Exception) {
+                    throw IOException("接口返回异常")
+                }
+            }
+        }
+        if (root.int("code") != 0) throw IOException(root.str("message").ifEmpty { "推荐加载失败" })
+        return root.obj("data").arr("items").objects()
+            .filter { it.str("card_goto") == "av" }
+            .map { j ->
+                val pa = j.obj("player_args")
+                val args = j.obj("args")
+                var aid = pa.long("aid")
+                if (aid <= 0L) aid = j.str("param").toLongOrNull() ?: 0L
+                VideoItem(
+                    bvid = j.str("bvid"),
+                    aid = aid,
+                    cid = pa.long("cid"),
+                    title = j.str("title"),
+                    cover = fixCover(j.str("cover")),
+                    subtitle = "",
+                    durationSec = pa.long("duration"),
+                    badge = j.str("rcmd_reason"),
+                    ownerName = args.str("up_name"),
+                    ownerMid = args.long("up_id"),
+                    viewCount = 0,
+                    likeCount = 0
+                )
+            }
+    }
+
+    /** 同时在看人数（字符串，如 "600+"） */
+    suspend fun viewerCount(bvid: String, cid: Long): String {
+        return try {
+            val r = api(
+                "https://api.bilibili.com", "/x/player/online/total",
+                mapOf("bvid" to bvid, "cid" to cid.toString())
+            )
+            if (r.int("code") != 0) "" else r.obj("data").str("total")
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /** 空降助手（BilibiliSponsorBlock）：返回 (分类中文名, 开始秒, 结束秒) */
+    suspend fun sponsorSegments(bvid: String, cid: Long): List<Triple<String, Float, Float>> {
+        val names = mapOf(
+            "sponsor" to "赞助广告", "selfpromo" to "自我推广", "exclusive_access" to "抢先体验",
+            "interaction" to "三连提醒", "intro" to "片头", "outro" to "片尾",
+            "preview" to "预告", "music_offtopic" to "音乐非音乐部分", "filler" to "填充内容",
+            "poi_highlight" to "高能点"
+        )
+        return try {
+            val url = "https://bsb.prts.cc/api/skipSegments?videoID=" + enc(bvid) + "&cid=" + cid
+            val arr = withContext(Dispatchers.IO) {
+                val req = Request.Builder().url(url).header("Accept", "application/json").build()
+                client.newCall(req).execute().use { resp ->
+                    val text = resp.body?.string() ?: ""
+                    if (!resp.isSuccessful) return@use com.google.gson.JsonArray()
+                    try {
+                        JsonParser.parseString(text)
+                    } catch (_: Exception) {
+                        com.google.gson.JsonArray()
+                    }
+                }
+            }
+            if (!arr.isJsonArray) return emptyList()
+            val out = ArrayList<Triple<String, Float, Float>>()
+            for (e in arr.asJsonArray) {
+                if (!e.isJsonObject) continue
+                val o = e.asJsonObject
+                val act = o.str("actionType")
+                if (act.isNotEmpty() && act != "skip") continue
+                val seg = o.arr("segment")
+                if (seg.size() < 2) continue
+                val s = seg.get(0).asFloat
+                val t = seg.get(1).asFloat
+                val cat = o.str("category")
+                out.add(Triple(names[cat] ?: cat, s, t))
+            }
+            out.sortedBy { it.second }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     /** 视频详情（wbi 签名版，未签名接口会被风控返回 HTML） */
@@ -399,7 +599,7 @@ object Api {
             "fourk" to "1"
         )
         if (!useDurl) {
-            params["try_look"] = "1"
+            if (Prefs.tryLook) params["try_look"] = "1"
             params["web_location"] = "1315873"
             params["voice_balance"] = "0"
         }
@@ -445,19 +645,34 @@ object Api {
     fun csrf(): String = CookieStore.get("bili_jct") ?: ""
 
     private suspend fun postForm(host: String, path: String, params: Map<String, String>): JsonObject = withContext(Dispatchers.IO) {
-        val body = okhttp3.FormBody.Builder().apply {
-            params.forEach { (k, v) -> add(k, v) }
-        }.build()
-        val req = Request.Builder().url("$host$path").post(body).build()
-        client.newCall(req).execute().use { resp ->
-            val text = resp.body?.string() ?: ""
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+        var lastErr: IOException? = null
+        val attempts = Prefs.retryCount.coerceIn(0, 5) + 1
+        for (a in 1..attempts) {
             try {
-                JsonParser.parseString(text).asJsonObject
-            } catch (e: Exception) {
-                throw IOException("接口返回异常")
+                val body = okhttp3.FormBody.Builder().apply {
+                    params.forEach { (k, v) -> add(k, v) }
+                }.build()
+                val req = Request.Builder().url("$host$path").post(body).build()
+                client.newCall(req).execute().use { resp ->
+                    val text = resp.body?.string() ?: ""
+                    if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                    try {
+                        return@withContext JsonParser.parseString(text).asJsonObject
+                    } catch (e: Exception) {
+                        throw IOException("接口返回异常")
+                    }
+                }
+            } catch (e: IOException) {
+                lastErr = e
+                if (a < attempts) {
+                    try {
+                        Thread.sleep((Prefs.retryIntervalMs.toLong()) * a)
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
+        throw lastErr ?: IOException("网络异常")
     }
 
     suspend fun hasLike(aid: Long): Boolean {

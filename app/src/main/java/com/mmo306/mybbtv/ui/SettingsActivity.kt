@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
-import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -26,18 +25,26 @@ class SettingsActivity : Activity() {
     private lateinit var tvTitle: TextView
     private lateinit var container: LinearLayout
     private var page = 0
+    private var attachedScale = 100
 
     private val qnNames = mapOf(127 to "自动", 120 to "4K", 80 to "1080P", 64 to "720P", 32 to "480P", 16 to "360P")
     private val areaOptions = intArrayOf(10, 15, 20, 25, 30, 40, 50)
     private val sizeNames = arrayOf("小", "中", "大")
     private val opacityOptions = intArrayOf(100, 80, 60, 40)
     private val playModes = arrayOf("自动连播", "单集循环", "列表循环", "播完暂停", "播完退出")
-    private val codecNames = arrayOf("自动（优先 AVC）", "优先 AVC", "优先 HEVC")
-    private val bufferNames = arrayOf("短（省内存）", "中（默认）", "长（更流畅）")
+    private val codecNames = arrayOf("自动（优先 AVC）", "AVC", "HEVC", "AV1")
+    private val cdnNames = arrayOf("自动（避开 mcdn）", "阿里云 ali", "华为云 hw", "腾讯云 cos")
+    private val bufferSecOptions = intArrayOf(8, 16, 30, 60)
+    private val cacheOptions = intArrayOf(100, 200, 500, 1024)
     private val scaleOptions = intArrayOf(90, 100, 110)
+    private val retryCountOptions = intArrayOf(0, 1, 2, 3)
+    private val retryIntervalOptions = intArrayOf(300, 500, 1000, 2000)
+    private val feedSourceLabels = arrayOf("App 端", "Web 端", "桌面端 / PC")
+    private val feedSourceValues = intArrayOf(2, 0, 1)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(ScreenScaler.wrap(newBase))
+        attachedScale = Prefs.appScale
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,7 +67,7 @@ class SettingsActivity : Activity() {
 
         val t = TextView(this)
         t.text = title
-        t.setTextColor(Color.parseColor("#FFF1EDE9"))
+        t.setTextColor(Color.parseColor("#FFF2EDE8"))
         t.textSize = 18f
         t.setTypeface(null, Typeface.BOLD)
         box.addView(t)
@@ -68,7 +75,7 @@ class SettingsActivity : Activity() {
         if (summary.isNotBlank()) {
             val s = TextView(this)
             s.text = summary
-            s.setTextColor(Color.parseColor("#FF9E9A96"))
+            s.setTextColor(Color.parseColor("#FFA9A29B"))
             s.textSize = 13f
             s.setPadding(0, dp(4), 0, 0)
             box.addView(s)
@@ -102,18 +109,35 @@ class SettingsActivity : Activity() {
             .show()
     }
 
+    private fun input(title: String, initial: String, hint: String, onSave: (String) -> Unit) {
+        val edit = EditText(this)
+        edit.setText(initial)
+        edit.hint = hint
+        edit.setTextColor(Color.WHITE)
+        edit.setHintTextColor(Color.parseColor("#FFA9A29B"))
+        val wrap = FrameLayout(this)
+        wrap.setPadding(dp(24), dp(8), dp(24), 0)
+        wrap.addView(edit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        AlertDialog.Builder(this, R.style.AppDialog)
+            .setTitle(title)
+            .setView(wrap)
+            .setPositiveButton("保存") { _, _ -> onSave(edit.text.toString().trim()) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     // ---------------- 主页 ----------------
 
     private fun renderMain() {
         page = 0
         tvTitle.text = "设置"
         clear()
-        addRow("推荐流设置", "每次加载条数、刷新推荐") { renderFeed() }
-        addRow("音视频设置", "清晰度上限、解码格式、缓冲时长") { renderMedia() }
-        addRow("播放器设置", "播放方式、自动连播、画面尺寸、进度条常显") { renderPlayer() }
+        addRow("推荐流设置", "首页推荐来源（App 端 / Web 端 / 桌面端）、每次加载条数") { renderFeed() }
+        addRow("音视频设置", "硬解、免登录 1080P、CDN、画质、解码格式、缓冲、缓存") { renderMedia() }
+        addRow("播放器设置", "播放顺序、画面尺寸、进度条常显、观看人数") { renderPlayer() }
         addRow("弹幕设置", "显示区域占比（默认 20%）、字号、彩色、不透明度、屏蔽词、开关") { renderDanmaku() }
         addRow("外观设置", "界面缩放") { renderAppearance() }
-        addRow("其它设置", "清除图片缓存、关于与致谢、退出登录") { renderOther() }
+        addRow("其它设置", "HTTP/2、重试、代理、空降助手、关于与致谢、退出登录") { renderOther() }
         addRow(
             "切换账号",
             if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录，按 OK 扫码登录"
@@ -137,8 +161,17 @@ class SettingsActivity : Activity() {
         page = 1
         tvTitle.text = "推荐流设置"
         clear()
-        addRow("推荐来源", "Web 推荐流（wbi 签名接口）") {
-            Toast.makeText(this, "当前使用 Web 推荐流", Toast.LENGTH_SHORT).show()
+        val curFeed = feedSourceLabels[feedSourceValues.indexOf(Prefs.feedSource).coerceAtLeast(0)]
+        addRow("首页推荐来源", "当前：$curFeed") {
+            var cur = feedSourceValues.indexOf(Prefs.feedSource)
+            if (cur < 0) cur = 1
+            choice("首页推荐来源", feedSourceLabels, cur) { which ->
+                Prefs.feedSource = feedSourceValues[which]
+                renderFeed()
+            }
+        }
+        addRow("首页推荐来源说明", "App 端走 App 推荐接口；Web 端走 wbi 推荐流；桌面端 / PC 沿用公开网页接口按 Windows 客户端参数请求") {
+            Toast.makeText(this, "按首页菜单键 → 刷新列表生效", Toast.LENGTH_SHORT).show()
         }
         addRow("每次加载视频数", "当前：" + Prefs.pageSize + " 条") {
             val opts = intArrayOf(10, 15, 20)
@@ -149,9 +182,6 @@ class SettingsActivity : Activity() {
                 renderFeed()
             }
         }
-        addRow("刷新推荐", "返回首页按菜单键 → 刷新列表，即可按新设置重新加载") {
-            Toast.makeText(this, "回首页按菜单键 → 刷新列表", Toast.LENGTH_SHORT).show()
-        }
     }
 
     // ---------------- 音视频 ----------------
@@ -160,29 +190,60 @@ class SettingsActivity : Activity() {
         page = 2
         tvTitle.text = "音视频设置"
         clear()
-        addRow("清晰度上限", "当前：" + (qnNames[Prefs.qn] ?: Prefs.qn.toString()) + "（受会员状态限制）") {
+        addRow("开启硬解", "以较低功耗播放视频，若异常卡死请关闭；当前：" + onOff(Prefs.hwDecode)) {
+            Prefs.hwDecode = !Prefs.hwDecode
+            renderMedia()
+        }
+        addRow("免登录 1080P", "未登录时也尝试请求 1080P 画质（try_look）；当前：" + onOff(Prefs.tryLook)) {
+            Prefs.tryLook = !Prefs.tryLook
+            renderMedia()
+        }
+        addRow("CDN 设置", "当前：" + cdnNames[Prefs.cdn.coerceIn(0, 3)]) {
+            choice("CDN 设置", cdnNames, Prefs.cdn.coerceIn(0, 3)) { which ->
+                Prefs.cdn = which
+                renderMedia()
+            }
+        }
+        addRow("默认画质（清晰度上限）", "当前：" + (qnNames[Prefs.qn] ?: Prefs.qn.toString()) + "（受会员状态限制）") {
             val values = intArrayOf(127, 120, 80, 64, 32, 16)
             val labels = values.map { qnNames[it] ?: it.toString() }.toTypedArray()
             var cur = values.indexOfFirst { it == Prefs.qn }
             if (cur < 0) cur = 0
-            choice("清晰度上限", labels, cur) { which ->
+            choice("默认画质", labels, cur) { which ->
                 Prefs.qn = values[which]
                 renderMedia()
             }
         }
-        addRow("解码格式偏好", "当前：" + codecNames[Prefs.preferCodec.coerceIn(0, 2)]) {
-            choice("解码格式偏好", codecNames, Prefs.preferCodec.coerceIn(0, 2)) { which ->
+        addRow("首选解码格式", "当前：" + codecNames[Prefs.preferCodec.coerceIn(0, 3)]) {
+            choice("首选解码格式", codecNames, Prefs.preferCodec.coerceIn(0, 3)) { which ->
                 Prefs.preferCodec = which
                 renderMedia()
             }
         }
-        addRow("缓冲时长", "当前：" + bufferNames[Prefs.bufferLevel.coerceIn(0, 2)]) {
-            choice("缓冲时长", bufferNames, Prefs.bufferLevel.coerceIn(0, 2)) { which ->
-                Prefs.bufferLevel = which
+        addRow("缓冲时长", "当前：" + Prefs.bufferSec + " 秒（点播缓冲，改完重启应用生效）") {
+            var cur = bufferSecOptions.indexOfFirst { it == Prefs.bufferSec }
+            if (cur < 0) cur = 1
+            choice("缓冲时长", bufferSecOptions.map { "$it 秒" }.toTypedArray(), cur) { which ->
+                Prefs.bufferSec = bufferSecOptions[which]
                 renderMedia()
             }
         }
+        addRow("最大缓存大小", "当前：" + cacheSizeMBLabel() + "（默认 100MB，适配普通电视）") {
+            var cur = cacheOptions.indexOfFirst { it == Prefs.cacheSizeMB }
+            if (cur < 0) cur = 0
+            choice("最大缓存大小", cacheOptions.map { if (it >= 1024) "1.00G" else "${it}MB" }.toTypedArray(), cur) { which ->
+                Prefs.cacheSizeMB = cacheOptions[which]
+                PlayerSources.clearCache()
+                renderMedia()
+            }
+        }
+        addRow("清除视频缓存", "清理已缓存的视频分片") {
+            PlayerSources.clearCache()
+            Toast.makeText(this, "已清除视频缓存", Toast.LENGTH_SHORT).show()
+        }
     }
+
+    private fun cacheSizeMBLabel(): String = if (Prefs.cacheSizeMB >= 1024) "1.00G" else Prefs.cacheSizeMB.toString() + "MB"
 
     // ---------------- 播放器 ----------------
 
@@ -190,15 +251,12 @@ class SettingsActivity : Activity() {
         page = 3
         tvTitle.text = "播放器设置"
         clear()
-        addRow("播放方式", "当前：" + playModes[Prefs.playMode.coerceIn(0, 4)]) {
-            choice("播放方式", playModes, Prefs.playMode.coerceIn(0, 4)) { which ->
+        addRow("播放顺序", "当前：" + playModes[Prefs.playMode.coerceIn(0, 4)]) {
+            choice("播放顺序", playModes, Prefs.playMode.coerceIn(0, 4)) { which ->
                 Prefs.playMode = which
+                Prefs.autoNext = which == 0 || which == 2
                 renderPlayer()
             }
-        }
-        addRow("自动连播", "播完自动播放下一个视频：" + onOff(Prefs.autoNext)) {
-            Prefs.autoNext = !Prefs.autoNext
-            renderPlayer()
         }
         addRow("画面尺寸", if (Prefs.fillScreen) "铺满屏幕" else "适应屏幕") {
             choice("画面尺寸", arrayOf("适应屏幕", "铺满屏幕"), if (Prefs.fillScreen) 1 else 0) { which ->
@@ -208,6 +266,10 @@ class SettingsActivity : Activity() {
         }
         addRow("进度条常显", "控件层隐藏时底部仍显示细进度条：" + onOff(Prefs.alwaysProgress)) {
             Prefs.alwaysProgress = !Prefs.alwaysProgress
+            renderPlayer()
+        }
+        addRow("观看人数", "展示同时在看人数：" + onOff(Prefs.showViewers)) {
+            Prefs.showViewers = !Prefs.showViewers
             renderPlayer()
         }
     }
@@ -249,23 +311,10 @@ class SettingsActivity : Activity() {
             }
         }
         addRow("弹幕屏蔽词", if (Prefs.danmakuBlock.isBlank()) "未设置（多个词用逗号分隔）" else "当前：" + Prefs.danmakuBlock) {
-            val edit = EditText(this)
-            edit.setText(Prefs.danmakuBlock)
-            edit.hint = "多个屏蔽词用逗号分隔"
-            edit.setTextColor(Color.WHITE)
-            edit.setHintTextColor(Color.parseColor("#FF9E9A96"))
-            val wrap = FrameLayout(this)
-            wrap.setPadding(dp(24), dp(8), dp(24), 0)
-            wrap.addView(edit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            AlertDialog.Builder(this, R.style.AppDialog)
-                .setTitle("弹幕屏蔽词")
-                .setView(wrap)
-                .setPositiveButton("保存") { _, _ ->
-                    Prefs.danmakuBlock = edit.text.toString().trim()
-                    renderDanmaku()
-                }
-                .setNegativeButton("取消", null)
-                .show()
+            input("弹幕屏蔽词", Prefs.danmakuBlock, "多个屏蔽词用逗号分隔") { v ->
+                Prefs.danmakuBlock = v
+                renderDanmaku()
+            }
         }
     }
 
@@ -275,7 +324,7 @@ class SettingsActivity : Activity() {
         page = 5
         tvTitle.text = "外观设置"
         clear()
-        addRow("界面缩放", "当前：" + Prefs.appScale + "%（改完返回上一页生效）") {
+        addRow("界面缩放", "当前：" + Prefs.appScale + "%（选择后返回即生效）") {
             var cur = scaleOptions.indexOfFirst { it == Prefs.appScale }
             if (cur < 0) cur = 1
             choice("界面缩放", scaleOptions.map { "$it%" }.toTypedArray(), cur) { which ->
@@ -291,6 +340,40 @@ class SettingsActivity : Activity() {
         page = 6
         tvTitle.text = "其它设置"
         clear()
+        addRow("启用 HTTP/2", "默认关闭（老电视走 HTTP/1.1 更稳）：" + onOff(Prefs.http2)) {
+            Prefs.http2 = !Prefs.http2
+            renderOther()
+        }
+        addRow("连接重试次数", "当前：" + Prefs.retryCount + " 次（0 为禁用）") {
+            var cur = retryCountOptions.indexOfFirst { it == Prefs.retryCount }
+            if (cur < 0) cur = 1
+            choice("连接重试次数", retryCountOptions.map { "$it 次" }.toTypedArray(), cur) { which ->
+                Prefs.retryCount = retryCountOptions[which]
+                renderOther()
+            }
+        }
+        addRow("连接重试间隔", "当前：" + Prefs.retryIntervalMs + " ms（实际间隔 = 间隔 × 第几次重试）") {
+            var cur = retryIntervalOptions.indexOfFirst { it == Prefs.retryIntervalMs }
+            if (cur < 0) cur = 1
+            choice("连接重试间隔", retryIntervalOptions.map { "$it ms" }.toTypedArray(), cur) { which ->
+                Prefs.retryIntervalMs = retryIntervalOptions[which]
+                renderOther()
+            }
+        }
+        addRow("设置代理", if (Prefs.proxy.isBlank()) "未设置（host:port）" else "当前：" + Prefs.proxy) {
+            input("设置代理", Prefs.proxy, "host:port（留空表示不使用代理）") { v ->
+                Prefs.proxy = v
+                renderOther()
+            }
+        }
+        addRow("空降助手", "自动跳过赞助 / 片头片尾等片段（BilibiliSponsorBlock）：" + onOff(Prefs.sponsorBlock)) {
+            Prefs.sponsorBlock = !Prefs.sponsorBlock
+            renderOther()
+        }
+        addRow("空降跳过提示", "跳过片段时显示提示：" + onOff(Prefs.sponsorToast)) {
+            Prefs.sponsorToast = !Prefs.sponsorToast
+            renderOther()
+        }
         addRow("清除图片缓存", "清理封面图等图片缓存") {
             try {
                 val loader = Coil.imageLoader(this)
@@ -300,7 +383,7 @@ class SettingsActivity : Activity() {
             }
             Toast.makeText(this, "已清除图片缓存", Toast.LENGTH_SHORT).show()
         }
-        addRow("关于与致谢", "版本 2.0.0 · 接口逻辑参考 PiliPlus") { showAbout() }
+        addRow("关于与致谢", "版本 2.1.0 · 接口逻辑参考 PiliPlus") { showAbout() }
         addRow("退出登录", if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录") {
             if (Api.isLogin()) {
                 AlertDialog.Builder(this, R.style.AppDialog)
@@ -317,14 +400,21 @@ class SettingsActivity : Activity() {
         AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("关于 MyBBTV")
             .setMessage(
-                "版本：2.0.0\n\n" +
+                "版本：2.1.0\n\n" +
                     "界面与交互参考云视听小电视；数据来自 B站 Web 端接口。\n\n" +
-                    "接口调用方式与签名逻辑参考并致谢开源项目 PiliPlus：\n" +
+                    "接口调用方式、空降助手（BilibiliSponsorBlock）与签名逻辑参考并致谢开源项目 PiliPlus：\n" +
                     "https://github.com/bggRGjQaUbCoE/PiliPlus\n\n" +
                     "本应用为个人自用第三方客户端，与 B站、云视听小电视官方无关。"
             )
             .setPositiveButton("知道了", null)
             .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Prefs.appScale != attachedScale) {
+            recreate()
+        }
     }
 
     override fun onBackPressed() {
