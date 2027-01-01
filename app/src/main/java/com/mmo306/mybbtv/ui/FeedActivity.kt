@@ -300,6 +300,11 @@ class FeedActivity : Activity() {
                 seekBy(deltaMs)
             }
 
+            override fun onSeekTo(progress: Int) {
+                val dur = player.duration
+                if (dur > 0) player.seekTo(dur * progress / 1000)
+            }
+
             override fun onTogglePlay() {
                 togglePlay()
             }
@@ -313,6 +318,16 @@ class FeedActivity : Activity() {
         rv.overScrollMode = View.OVER_SCROLL_NEVER
         snap = PagerSnapHelper()
         snap.attachToRecyclerView(rv)
+        // 触控：点击画面切换控件/收起列表
+        rv.setOnClickListener {
+            if (listVisible) {
+                hideList()
+            } else if (overlayVisible) {
+                hideOverlay()
+            } else {
+                showOverlay(false)
+            }
+        }
         rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
@@ -2024,6 +2039,22 @@ class FeedActivity : Activity() {
             wasLoggedIn = Api.isLogin()
             items.getOrNull(currentPos)?.let { syncActionState(it) }
         }
+    }
+
+    override fun onBackPressed() {
+        if (panelVisible) {
+            if (panelPage != 0) showPanel(0) else closePanel()
+            return
+        }
+        if (listVisible) {
+            super.onBackPressed()
+            return
+        }
+        if (overlayVisible) {
+            hideOverlay()
+            return
+        }
+        showList()
     }
 
     override fun onDestroy() {

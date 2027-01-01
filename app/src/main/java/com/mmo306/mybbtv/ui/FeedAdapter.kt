@@ -28,6 +28,7 @@ class FeedAdapter(
     interface Listener {
         fun onAction(kind: Int, pos: Int)
         fun onSeek(deltaMs: Long)
+        fun onSeekTo(progress: Int)
         fun onTogglePlay()
     }
 
@@ -128,6 +129,14 @@ class FeedAdapter(
         }
         vh.tvUpTag.nextFocusUpId = R.id.btnAuto
         vh.tvUpTag.nextFocusDownId = R.id.rvRelated
+        vh.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) listener?.onSeekTo(progress)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
         vh.seekBar.setOnFocusChangeListener { v, focused ->
             v.animate().scaleY(if (focused) 2.4f else 1f).setDuration(110).start()
         }
