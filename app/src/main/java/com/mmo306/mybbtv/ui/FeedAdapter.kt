@@ -221,7 +221,6 @@ class FeedAdapter(
         holder.tvLoadingTitle.text = item.title
         holder.tvLoadingMeta.text = meta.joinToString(" · ")
         holder.tvLoadingMeta.visibility = View.VISIBLE
-        holder.tvUpTag.text = if (Prefs.stripMode == 0) "推荐" else "投稿"
         with(holder) {
             btnLike.isSelected = liked.contains(bvid)
             btnDislike.isSelected = disliked.contains(bvid)

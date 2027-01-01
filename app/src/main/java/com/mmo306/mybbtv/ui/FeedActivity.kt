@@ -718,6 +718,7 @@ class FeedActivity : Activity() {
         currentPos = pos
         applyViewConfig(holder)
         holder.danmaku.positionProvider = { player.currentPosition }
+        updateStripTag(holder)
         holder.poster.visibility = View.VISIBLE
         holder.seekBar.progress = 0
         holder.progressAlways.progress = 0
@@ -729,7 +730,12 @@ class FeedActivity : Activity() {
         maybeLoadMore(pos)
     }
 
+    private fun updateStripTag(holder: FeedAdapter.VH) {
+        holder.tvUpTag.text = if (Prefs.stripMode == 0) "推荐" else "投稿"
+    }
+
     private fun loadStrip(holder: FeedAdapter.VH, item: VideoItem) {
+        updateStripTag(holder)
         if (Prefs.stripMode == 0) {
             fallbackRelated(holder, item.bvid)
         } else {
@@ -1123,7 +1129,7 @@ class FeedActivity : Activity() {
             } catch (_: Exception) {
                 emptyList()
             }
-            if (items.getOrNull(currentPos)?.bvid == bvid) setStrip(holder, bvid, list, isUp = false)
+            if (items.getOrNull(currentPos)?.bvid == bvid && Prefs.stripMode == 0) setStrip(holder, bvid, list, isUp = false)
         }
     }
 
@@ -1137,13 +1143,12 @@ class FeedActivity : Activity() {
         holder.relatedAdapter.setAll(list, bvid)
         holder.rvRelated.visibility = View.VISIBLE
         holder.upHeader.visibility = View.VISIBLE
+        updateStripTag(holder)
         if (isUp) {
             val idx = holder.relatedAdapter.currentIndex()
-            holder.tvUpTag.text = "投稿"
             holder.tvUpTitle.text = "Ta的作品 (" + (if (idx >= 0) idx + 1 else 1) + "/" + list.size + ")"
         } else {
-            holder.tvUpTag.text = "推荐"
-            holder.tvUpTitle.text = "相关推荐"
+            holder.tvUpTitle.text = if (Prefs.stripMode == 1) "相关推荐（UP 投稿暂不可用，已回落）" else "相关推荐"
         }
     }
 
@@ -1258,9 +1263,9 @@ class FeedActivity : Activity() {
                 val h = activeHolder() ?: return
                 val it = items.getOrNull(currentPos) ?: return
                 Prefs.stripMode = if (Prefs.stripMode == 0) 1 else 0
-                h.tvUpTag.text = if (Prefs.stripMode == 0) "推荐" else "投稿"
+                updateStripTag(h)
                 loadStrip(h, it)
-                showHint(if (Prefs.stripMode == 0) "横条已切换：相关推荐（下次进入仍记住）" else "横条已切换：UP 主投稿（下次进入仍记住）")
+                showHint(if (Prefs.stripMode == 0) "横条：相关推荐（已记住）" else "横条：UP 主投稿（已记住）")
                 return
             }
             FeedAdapter.A_RELATED -> {
