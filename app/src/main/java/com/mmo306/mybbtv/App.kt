@@ -13,6 +13,8 @@ class App : Application(), ImageLoaderFactory {
         Api.init(this)
         Prefs.init(this)
         PlayerSources.init(this)
+        // 每次启动自动清除视频缓存
+        PlayerSources.clearCacheOnStartup()
     }
 
     override fun newImageLoader(): ImageLoader =

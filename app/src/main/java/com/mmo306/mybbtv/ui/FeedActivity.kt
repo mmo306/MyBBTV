@@ -42,6 +42,7 @@ import com.mmo306.mybbtv.net.obj
 import com.mmo306.mybbtv.net.objects
 import com.mmo306.mybbtv.net.str
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -136,6 +137,7 @@ class FeedActivity : Activity() {
     private val playCache = LinkedHashMap<String, CachedPlay>()
     private val preloading = HashSet<String>()
     private val folderIds = HashMap<String, Long>()
+    private var favFolderIdCache = 0L
     private val upCache = HashMap<Long, List<VideoItem>>()
 
     private var loadingMore = false
@@ -1115,11 +1117,15 @@ class FeedActivity : Activity() {
         val aid = item.aid
         stateJob = scope.launch {
             try {
-                if (Api.hasLike(aid)) adapter.liked.add(bvid)
-                if (Api.coinCount(aid) > 0) adapter.coined.add(bvid)
-                val (fid, faved) = Api.favInfo(aid)
+                val likeDef = async { try { Api.hasLike(aid) } catch (e: CancellationException) { throw e } catch (_: Exception) { false } }
+                val favDef = async { try { Api.favInfo(aid) } catch (e: CancellationException) { throw e } catch (_: Exception) { Pair(0L, false) } }
+                if (likeDef.await()) adapter.liked.add(bvid)
+                val (fid, faved) = favDef.await()
                 if (faved) adapter.faved.add(bvid)
-                if (fid > 0L) folderIds[bvid] = fid
+                if (fid > 0L) {
+                    folderIds[bvid] = fid
+                    favFolderIdCache = fid
+                }
                 refreshActive(bvid)
             } catch (e: CancellationException) {
                 throw e
@@ -1244,78 +1250,130 @@ class FeedActivity : Activity() {
             return
         }
         scope.launch {
-            try {
-                when (kind) {
-                    FeedAdapter.A_FOLLOW -> {
-                        var mid = item.ownerMid
-                        if (mid <= 0L) {
-                            val d = Api.videoDetail(item.bvid)
-                            mid = d.obj("owner").long("mid")
-                            if (mid > 0L) items[pos] = item.copy(ownerMid = mid)
+            when (kind) {
+                FeedAdapter.A_FOLLOW -> {
+                    var mid = item.ownerMid
+                    if (mid <= 0L) {
+                        try {
+                            mid = Api.videoDetail(item.bvid).obj("owner").long("mid")
+                            val idx = items.indexOfFirst { it.bvid == item.bvid }
+                            if (idx >= 0 && mid > 0L) items[idx] = items[idx].copy(ownerMid = mid)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
                         }
-                        if (mid <= 0L) throw IOException("UP主信息获取失败")
-                        Api.follow(mid)
-                        adapter.followed.add(item.bvid)
-                        showHint("已追更 " + items[pos].ownerName)
                     }
-                    FeedAdapter.A_LIKE -> {
-                        val on = !adapter.liked.contains(item.bvid)
+                    if (mid <= 0L) {
+                        showHint("UP主信息获取失败")
+                        return@launch
+                    }
+                    val on = !adapter.followed.contains(item.bvid)
+                    if (on) adapter.followed.add(item.bvid) else adapter.followed.remove(item.bvid)
+                    refreshActive(item.bvid)
+                    showHint(if (on) "已追更 " + item.ownerName else "已取消追更")
+                    try {
+                        Api.follow(mid, on)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (on) adapter.followed.remove(item.bvid) else adapter.followed.add(item.bvid)
+                        refreshActive(item.bvid)
+                        showHint(e.message ?: "关注操作失败")
+                    }
+                }
+                FeedAdapter.A_LIKE -> {
+                    val on = !adapter.liked.contains(item.bvid)
+                    if (on) {
+                        adapter.liked.add(item.bvid)
+                        bumpCount(pos, kind, +1)
+                    } else {
+                        adapter.liked.remove(item.bvid)
+                        bumpCount(pos, kind, -1)
+                    }
+                    refreshActive(item.bvid)
+                    showHint(if (on) "已点赞" else "已取消点赞")
+                    try {
                         Api.like(item.aid, on)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
                         if (on) {
-                            adapter.liked.add(item.bvid)
-                            bumpCount(pos, kind, +1)
-                        } else {
                             adapter.liked.remove(item.bvid)
                             bumpCount(pos, kind, -1)
-                        }
-                        showHint(if (on) "已点赞" else "已取消点赞")
-                    }
-                    FeedAdapter.A_DISLIKE -> {
-                        val on = !adapter.disliked.contains(item.bvid)
-                        if (on) adapter.disliked.add(item.bvid) else adapter.disliked.remove(item.bvid)
-                        showHint(if (on) "已点踩" else "已取消点踩")
-                        scope.launch {
-                            try {
-                                Api.dislike(item.aid, on)
-                            } catch (_: Exception) {
-                            }
-                        }
-                    }
-                    FeedAdapter.A_COIN -> {
-                        if (adapter.coined.contains(item.bvid)) {
-                            showHint("已经投过币啦")
                         } else {
+                            adapter.liked.add(item.bvid)
+                            bumpCount(pos, kind, +1)
+                        }
+                        refreshActive(item.bvid)
+                        showHint(e.message ?: "点赞失败")
+                    }
+                }
+                FeedAdapter.A_DISLIKE -> {
+                    val on = !adapter.disliked.contains(item.bvid)
+                    if (on) adapter.disliked.add(item.bvid) else adapter.disliked.remove(item.bvid)
+                    refreshActive(item.bvid)
+                    showHint(if (on) "已点踩" else "已取消点踩")
+                    try {
+                        Api.dislike(item.aid, on)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+                FeedAdapter.A_COIN -> {
+                    if (adapter.coined.contains(item.bvid)) {
+                        showHint("已经投过币啦")
+                    } else {
+                        try {
                             Api.coin(item.aid)
                             adapter.coined.add(item.bvid)
                             bumpCount(pos, kind, +1)
+                            refreshActive(item.bvid)
                             showHint("已投币")
-                        }
-                    }
-                    FeedAdapter.A_FAV -> {
-                        val on = !adapter.faved.contains(item.bvid)
-                        var fid = folderIds[item.bvid] ?: 0L
-                        if (fid <= 0L) {
-                            fid = Api.favInfo(item.aid).first
-                            if (fid > 0L) folderIds[item.bvid] = fid
-                        }
-                        if (fid <= 0L) throw IOException("未找到默认收藏夹")
-                        Api.fav(item.aid, fid, on)
-                        if (on) {
-                            adapter.faved.add(item.bvid)
-                            bumpCount(pos, kind, +1)
-                            showHint("已收藏")
-                        } else {
-                            adapter.faved.remove(item.bvid)
-                            bumpCount(pos, kind, -1)
-                            showHint("已取消收藏")
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            showHint(e.message ?: "投币失败")
                         }
                     }
                 }
-                refreshActive(item.bvid)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                showHint(e.message ?: "操作失败")
+                FeedAdapter.A_FAV -> {
+                    val on = !adapter.faved.contains(item.bvid)
+                    if (on) {
+                        adapter.faved.add(item.bvid)
+                        bumpCount(pos, kind, +1)
+                    } else {
+                        adapter.faved.remove(item.bvid)
+                        bumpCount(pos, kind, -1)
+                    }
+                    refreshActive(item.bvid)
+                    showHint(if (on) "已收藏" else "已取消收藏")
+                    try {
+                        var fid = folderIds[item.bvid] ?: favFolderIdCache
+                        if (fid <= 0L) {
+                            val info = Api.favInfo(item.aid)
+                            fid = info.first
+                            if (fid > 0L) {
+                                favFolderIdCache = fid
+                                folderIds[item.bvid] = fid
+                            }
+                        }
+                        if (fid <= 0L) throw IOException("未找到默认收藏夹")
+                        Api.fav(item.aid, fid, on)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (on) {
+                            adapter.faved.remove(item.bvid)
+                            bumpCount(pos, kind, -1)
+                        } else {
+                            adapter.faved.add(item.bvid)
+                            bumpCount(pos, kind, +1)
+                        }
+                        refreshActive(item.bvid)
+                        showHint(e.message ?: "收藏失败")
+                    }
+                }
             }
         }
     }

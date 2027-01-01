@@ -613,13 +613,13 @@ object Api {
         }
     }
 
-    /** 关注 UP 主 */
-    suspend fun follow(mid: Long): Boolean {
+    /** 关注 / 取消关注 UP 主 */
+    suspend fun follow(mid: Long, on: Boolean = true): Boolean {
         val r = postForm(
             "https://api.bilibili.com", "/x/relation/modify",
-            mapOf("fid" to mid.toString(), "act" to "1", "re_src" to "11", "csrf" to csrf())
+            mapOf("fid" to mid.toString(), "act" to (if (on) "1" else "2"), "re_src" to "11", "csrf" to csrf())
         )
-        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "关注失败" })
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { if (on) "关注失败" else "取消关注失败" })
         return true
     }
 

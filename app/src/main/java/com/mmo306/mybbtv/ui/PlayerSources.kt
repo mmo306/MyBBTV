@@ -95,6 +95,17 @@ object PlayerSources {
         }
     }
 
+    /** 启动时清除视频缓存（在创建任何播放器/缓存实例之前调用） */
+    fun clearCacheOnStartup() {
+        val ctx = appCtx ?: return
+        try {
+            File(ctx.cacheDir, "media_cache").deleteRecursively()
+        } catch (_: Exception) {
+        }
+        cache = null
+        cacheKey = ""
+    }
+
     /** 清除视频缓存（不释放缓存实例，避免播放中的播放器报 ERROR_CODE_FAILED_RUNTIME_CHECK） */
     fun clearCache() {
         val c = cache
@@ -139,7 +150,7 @@ object PlayerSources {
         val minBuf = (sec / 2).coerceIn(2_000L, 30_000L).toInt()
         val maxBuf = (sec * 2).coerceIn(10_000L, 120_000L).toInt().coerceAtLeast(minBuf + 5_000)
         val control = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(minBuf, maxBuf, 1_000, 2_000)
+            .setBufferDurationsMs(minBuf, maxBuf, 400, 1_200)
             .build()
         val rf = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         if (!Prefs.hwDecode) {

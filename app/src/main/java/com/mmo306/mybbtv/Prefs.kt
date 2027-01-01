@@ -11,7 +11,7 @@ object Prefs {
     }
 
     var qn: Int
-        get() = sp.getInt("qn", 80)
+        get() = sp.getInt("qn", 64)
         set(v) = sp.edit().putInt("qn", v).apply()
 
     var danmakuOn: Boolean
