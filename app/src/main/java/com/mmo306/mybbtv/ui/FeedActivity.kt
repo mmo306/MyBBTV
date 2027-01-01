@@ -1101,15 +1101,17 @@ class FeedActivity : Activity() {
                     val mid = d.obj("owner").long("mid")
                     val pos = items.indexOfFirst { it.bvid == item.bvid }
                     if (pos >= 0 && mid > 0L) items[pos] = items[pos].copy(ownerMid = mid)
-                    if (mid > 0L && items.getOrNull(currentPos)?.bvid == item.bvid) {
+                    if (mid > 0L && items.getOrNull(currentPos)?.bvid == item.bvid && Prefs.stripMode == 1) {
                         fetchUp(holder, item.bvid, mid)
-                    } else if (items.getOrNull(currentPos)?.bvid == item.bvid) {
+                    } else if (items.getOrNull(currentPos)?.bvid == item.bvid && Prefs.stripMode == 0) {
                         fallbackRelated(holder, item.bvid)
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    if (items.getOrNull(currentPos)?.bvid == item.bvid) fallbackRelated(holder, item.bvid)
+                    if (items.getOrNull(currentPos)?.bvid == item.bvid) {
+                        if (Prefs.stripMode == 1) fallbackRelated(holder, item.bvid, force = true) else fallbackRelated(holder, item.bvid)
+                    }
                 }
             }
         }
@@ -1133,15 +1135,15 @@ class FeedActivity : Activity() {
             if (items.getOrNull(currentPos)?.bvid != bvid) return@launch
             if (list.isNotEmpty()) {
                 upCache[mid] = list
-                setStrip(holder, bvid, list, isUp = true)
+                if (Prefs.stripMode == 1) setStrip(holder, bvid, list, isUp = true)
             } else {
-                fallbackRelated(holder, bvid)
+                fallbackRelated(holder, bvid, force = true)
             }
         }
     }
 
-    /** UP 主投稿接口被风控时，回落到相关推荐 */
-    private fun fallbackRelated(holder: FeedAdapter.VH, bvid: String) {
+    /** UP 主投稿接口被风控时，回落到相关推荐（force=true 时即使处于投稿模式也显示回落内容） */
+    private fun fallbackRelated(holder: FeedAdapter.VH, bvid: String, force: Boolean = false) {
         relateJob?.cancel()
         relateJob = scope.launch {
             val list = try {
@@ -1151,7 +1153,9 @@ class FeedActivity : Activity() {
             } catch (_: Exception) {
                 emptyList()
             }
-            if (items.getOrNull(currentPos)?.bvid == bvid && Prefs.stripMode == 0) setStrip(holder, bvid, list, isUp = false)
+            if (items.getOrNull(currentPos)?.bvid == bvid && (force || Prefs.stripMode == 0)) {
+                setStrip(holder, bvid, list, isUp = false)
+            }
         }
     }
 
