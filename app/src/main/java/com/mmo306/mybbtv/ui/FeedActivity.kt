@@ -32,6 +32,7 @@ import com.mmo306.mybbtv.model.PlayData
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
 import com.mmo306.mybbtv.net.arr
+import com.mmo306.mybbtv.net.int
 import com.mmo306.mybbtv.net.long
 import com.mmo306.mybbtv.net.obj
 import com.mmo306.mybbtv.net.objects
@@ -115,6 +116,8 @@ class FeedActivity : Activity() {
     private var snapSize = -1
     private var snapFill = false
     private var snapDanmaku = false
+    private var speed = 1f
+    private var hintShown = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -123,7 +126,7 @@ class FeedActivity : Activity() {
             if (h != null) {
                 if (dur > 0) {
                     h.seekBar.progress = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
-                    h.tvTime.text = formatDuration(player.currentPosition / 1000) + " / " + formatDuration(dur / 1000)
+                    h.tvTime.text = formatDuration(player.currentPosition / 1000) + "  ·  " + formatDuration(dur / 1000)
                 }
                 h.btnPlayIcon.text = if (player.isPlaying) "❚❚" else "▶"
             }
@@ -159,6 +162,7 @@ class FeedActivity : Activity() {
                     Player.STATE_READY -> {
                         h.tvLoading.visibility = View.GONE
                         h.poster.visibility = View.GONE
+                        if (overlayVisible) scheduleHideOverlay()
                     }
                     Player.STATE_BUFFERING -> {
                         h.tvLoading.visibility = View.VISIBLE
@@ -326,13 +330,34 @@ class FeedActivity : Activity() {
         holder.playerView.player = player
         holder.poster.visibility = View.VISIBLE
         holder.seekBar.progress = 0
-        holder.btnQuality.text = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
-        holder.btnFollow.isSelected = adapter.followed.contains(item.bvid)
+        syncAdapterState()
+        adapter.bindInfo(holder, item)
         playItem(item, holder)
         preload(pos + 1)
         maybeLoadMore(pos)
         syncActionState(item)
         loadRelated(holder, item.bvid)
+        if (!hintShown) {
+            hintShown = true
+            showOverlay(false)
+        }
+    }
+
+    private fun syncAdapterState() {
+        adapter.autoNextOn = Prefs.autoNext
+        adapter.danmakuOn = Prefs.danmakuOn
+        adapter.speedText = speedLabel()
+        adapter.qualityText = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
+    }
+
+    private fun speedLabel(): String = when (speed) {
+        0.5f -> "0.5X"
+        0.75f -> "0.75X"
+        1f -> "1.0X"
+        1.25f -> "1.25X"
+        1.5f -> "1.5X"
+        2f -> "2.0X"
+        else -> speed.toString() + "X"
     }
 
     private fun applyViewConfig(holder: FeedAdapter.VH) {
@@ -424,7 +449,7 @@ class FeedActivity : Activity() {
                 player.setMediaSource(PlayerSources.build(data), true)
                 player.prepare()
                 player.playWhenReady = true
-                player.setPlaybackSpeed(1f)
+                player.setPlaybackSpeed(speed)
                 loadDanmaku(holder, cid, data.durationMs)
                 loadDetail(item)
             } catch (e: CancellationException) {
@@ -546,6 +571,25 @@ class FeedActivity : Activity() {
     private fun handleAction(kind: Int, pos: Int) {
         if (kind == FeedAdapter.A_QUALITY) {
             showQnMenu()
+            return
+        }
+        if (kind == FeedAdapter.A_AUTO) {
+            Prefs.autoNext = !Prefs.autoNext
+            syncAdapterState()
+            refreshActive(items.getOrNull(currentPos)?.bvid ?: "")
+            showHint("自动连播已" + (if (Prefs.autoNext) "开启" else "关闭"))
+            return
+        }
+        if (kind == FeedAdapter.A_SUBTITLE) {
+            showHint("字幕功能暂未支持")
+            return
+        }
+        if (kind == FeedAdapter.A_SPEED) {
+            showSpeedMenu()
+            return
+        }
+        if (kind == FeedAdapter.A_EPISODES) {
+            showEpisodesMenu()
             return
         }
         if (kind == FeedAdapter.A_SETTINGS) {
@@ -837,12 +881,73 @@ class FeedActivity : Activity() {
                 d.dismiss()
                 Prefs.qn = values[which]
                 playCache.clear()
+                syncAdapterState()
                 val h = activeHolder()
-                if (h != null) h.btnQuality.text = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
+                if (h != null) adapter.bindInfo(h, items.getOrNull(currentPos) ?: return@setSingleChoiceItems)
                 showHint("清晰度上限：" + (QN_NAME[Prefs.qn] ?: ""))
                 val it = items.getOrNull(currentPos)
                 if (it != null && h != null) playItem(it, h)
                 snapQn = Prefs.qn
+            }
+            .show()
+    }
+
+    private fun showSpeedMenu() {
+        val values = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        val labels = arrayOf("0.5X", "0.75X", "1.0X", "1.25X", "1.5X", "2.0X")
+        var cur = values.indexOfFirst { it == speed }
+        if (cur < 0) cur = 2
+        AlertDialog.Builder(this)
+            .setTitle("播放倍速")
+            .setSingleChoiceItems(labels, cur) { d, which ->
+                d.dismiss()
+                speed = values[which]
+                player.setPlaybackSpeed(speed)
+                syncAdapterState()
+                val h = activeHolder()
+                if (h != null) h.btnSpeed.text = speedLabel()
+                showHint("倍速 " + labels[which])
+                scheduleHideOverlay()
+            }
+            .show()
+    }
+
+    private fun showEpisodesMenu() {
+        val item = items.getOrNull(currentPos) ?: return
+        scope.launch {
+            val pages = try {
+                Api.videoDetail(item.bvid).arr("pages").objects()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (pages.size > 1) {
+                val labels = pages.map { p -> "P" + p.int("page") + "  " + p.str("part") }.toTypedArray()
+                AlertDialog.Builder(this@FeedActivity)
+                    .setTitle("选集")
+                    .setItems(labels) { _, which ->
+                        val p = pages[which]
+                        val cid = p.long("cid")
+                        playCache.remove(item.bvid)
+                        val cur = items.getOrNull(currentPos) ?: return@setItems
+                        items[currentPos] = cur.copy(cid = cid)
+                        activeHolder()?.let { h -> playItem(items[currentPos], h) }
+                    }
+                    .show()
+            } else {
+                showFeedListDialog()
+            }
+        }
+    }
+
+    private fun showFeedListDialog() {
+        if (items.isEmpty()) return
+        val labels = items.mapIndexed { i, it -> (i + 1).toString() + ". " + it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("选集（当前列表）")
+            .setItems(labels) { _, which ->
+                if (which != currentPos) rv.smoothScrollToPosition(which)
             }
             .show()
     }
@@ -1001,7 +1106,8 @@ class FeedActivity : Activity() {
         val h = activeHolder()
         if (h != null) {
             applyViewConfig(h)
-            h.btnQuality.text = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
+            syncAdapterState()
+            items.getOrNull(currentPos)?.let { adapter.bindInfo(h, it) }
             if (snapQn != -1 && snapQn != Prefs.qn) {
                 playCache.clear()
                 items.getOrNull(currentPos)?.let { playItem(it, h) }

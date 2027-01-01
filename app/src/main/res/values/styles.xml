@@ -75,6 +75,21 @@
         <item name="android:textColor">#FFFFFFFF</item>
         <item name="android:textSize">15sp</item>
     </style>
+
+    <style name="PillS">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/bg_pill</item>
+        <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">true</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingTop">7dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingBottom">7dp</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">14sp</item>
+    </style>
 </resources>
 
 

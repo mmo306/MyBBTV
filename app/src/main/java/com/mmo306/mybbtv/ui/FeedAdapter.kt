@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.mmo306.mybbtv.R
 import com.mmo306.mybbtv.coverUrl
-import com.mmo306.mybbtv.formatCount
 import com.mmo306.mybbtv.formatDuration
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.player.DanmakuView
@@ -38,6 +37,10 @@ class FeedAdapter(
         const val A_SETTINGS = 7
         const val A_RELATED = 8
         const val A_DISLIKE = 9
+        const val A_AUTO = 10
+        const val A_SUBTITLE = 11
+        const val A_SPEED = 12
+        const val A_EPISODES = 13
     }
 
     val liked = HashSet<String>()
@@ -46,6 +49,12 @@ class FeedAdapter(
     val followed = HashSet<String>()
     val disliked = HashSet<String>()
 
+    /** 由 Activity 同步的控件文本状态 */
+    var autoNextOn: Boolean = true
+    var danmakuOn: Boolean = true
+    var speedText: String = "1.0X"
+    var qualityText: String = "1080P 高清"
+
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
         val poster: ImageView = view.findViewById(R.id.poster)
         val playerView: PlayerView = view.findViewById(R.id.playerView)
@@ -53,17 +62,21 @@ class FeedAdapter(
         val overlay: View = view.findViewById(R.id.overlay)
         val tvTitle: TextView = view.findViewById(R.id.tvTitle)
         val tvMeta: TextView = view.findViewById(R.id.tvMeta)
+        val btnPlayIcon: TextView = view.findViewById(R.id.btnPlayIcon)
+        val seekBar: SeekBar = view.findViewById(R.id.seekBar)
+        val tvTime: TextView = view.findViewById(R.id.tvTime)
+        val btnOriginal: TextView = view.findViewById(R.id.btnOriginal)
+        val btnSettings: TextView = view.findViewById(R.id.btnSettings)
+        val btnAuto: TextView = view.findViewById(R.id.btnAuto)
+        val btnSubtitle: TextView = view.findViewById(R.id.btnSubtitle)
+        val btnSpeed: TextView = view.findViewById(R.id.btnSpeed)
+        val btnQuality: TextView = view.findViewById(R.id.btnQuality)
         val btnFollow: TextView = view.findViewById(R.id.btnFollow)
         val btnLike: TextView = view.findViewById(R.id.btnLike)
         val btnDislike: TextView = view.findViewById(R.id.btnDislike)
         val btnFav: TextView = view.findViewById(R.id.btnFav)
         val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
-        val btnPlayIcon: TextView = view.findViewById(R.id.btnPlayIcon)
-        val seekBar: SeekBar = view.findViewById(R.id.seekBar)
-        val tvTime: TextView = view.findViewById(R.id.tvTime)
-        val btnOriginal: TextView = view.findViewById(R.id.btnOriginal)
-        val btnQuality: TextView = view.findViewById(R.id.btnQuality)
-        val btnSettings: TextView = view.findViewById(R.id.btnSettings)
+        val btnEpisodes: TextView = view.findViewById(R.id.btnEpisodes)
         val rvRelated: RecyclerView = view.findViewById(R.id.rvRelated)
         val tvLoading: TextView = view.findViewById(R.id.tvLoading)
         lateinit var relatedAdapter: RelatedAdapter
@@ -77,8 +90,12 @@ class FeedAdapter(
         bindButton(vh.btnDislike, A_DISLIKE)
         bindButton(vh.btnFav, A_FAV)
         bindButton(vh.btnDanmaku, A_DANMAKU)
-        bindButton(vh.btnOriginal, A_ORIGINAL)
+        bindButton(vh.btnEpisodes, A_EPISODES)
+        bindButton(vh.btnAuto, A_AUTO)
+        bindButton(vh.btnSubtitle, A_SUBTITLE)
+        bindButton(vh.btnSpeed, A_SPEED)
         bindButton(vh.btnQuality, A_QUALITY)
+        bindButton(vh.btnOriginal, A_ORIGINAL)
         bindButton(vh.btnSettings, A_SETTINGS)
         vh.relatedAdapter = RelatedAdapter { idx -> listener?.onAction(A_RELATED, idx) }
         vh.rvRelated.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
@@ -88,7 +105,7 @@ class FeedAdapter(
 
     private fun bindButton(btn: TextView, kind: Int) {
         btn.setOnFocusChangeListener { view, focused ->
-            val s = if (focused) 1.12f else 1f
+            val s = if (focused) 1.08f else 1f
             view.animate().scaleX(s).scaleY(s).setDuration(110).start()
         }
         btn.setOnClickListener {
@@ -111,8 +128,12 @@ class FeedAdapter(
         holder.btnDislike.tag = position
         holder.btnFav.tag = position
         holder.btnDanmaku.tag = position
-        holder.btnOriginal.tag = position
+        holder.btnEpisodes.tag = position
+        holder.btnAuto.tag = position
+        holder.btnSubtitle.tag = position
+        holder.btnSpeed.tag = position
         holder.btnQuality.tag = position
+        holder.btnOriginal.tag = position
         holder.btnSettings.tag = position
         bindInfo(holder, item)
     }
@@ -123,13 +144,24 @@ class FeedAdapter(
         holder.tvTitle.text = item.title
         val meta = ArrayList<String>()
         meta.add("@" + item.ownerName.ifBlank { "UP主" })
-        if (item.viewCount > 0) meta.add(formatCount(item.viewCount) + "播放")
-        if (item.danmakuCount > 0) meta.add(formatCount(item.danmakuCount) + "弹幕")
+        if (item.viewCount > 0) meta.add(com.mmo306.mybbtv.formatCount(item.viewCount) + "播放")
+        if (item.danmakuCount > 0) meta.add(com.mmo306.mybbtv.formatCount(item.danmakuCount) + "弹幕")
         holder.tvMeta.text = meta.joinToString(" · ")
-        holder.btnLike.isSelected = liked.contains(bvid)
-        holder.btnDislike.isSelected = disliked.contains(bvid)
-        holder.btnFav.isSelected = faved.contains(bvid)
-        holder.btnFollow.isSelected = followed.contains(bvid)
+        holder.btnAlso(holder, bvid)
+    }
+
+    private fun VH.btnAlso(holder: VH, bvid: String) {
+        btnLike.isSelected = liked.contains(bvid)
+        btnDislike.isSelected = disliked.contains(bvid)
+        btnFav.isSelected = faved.contains(bvid)
+        btnFollow.isSelected = followed.contains(bvid)
+        btnFollow.text = if (followed.contains(bvid)) "已追更" else "追更"
+        btnDanmaku.isSelected = danmakuOn
+        btnDanmaku.text = if (danmakuOn) "弹幕 开" else "弹幕 关"
+        btnAuto.isSelected = autoNextOn
+        btnAuto.text = if (autoNextOn) "自动连播 开" else "自动连播 关"
+        btnSpeed.text = speedText
+        btnQuality.text = qualityText
     }
 
     override fun getItemCount(): Int = items.size
