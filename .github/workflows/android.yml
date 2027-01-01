@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
@@ -42,9 +43,9 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/arm32/release/app-arm32-release.apk dist/MyBBTV-1.0.0-arm32.apk
-          cp app/build/outputs/apk/arm64/release/app-arm64-release.apk dist/MyBBTV-1.0.0-arm64.apk
-          cp app/build/outputs/apk/universal/release/app-universal-release.apk dist/MyBBTV-1.0.0-universal.apk
+          cp app/build/outputs/apk/arm32/release/app-arm32-release.apk dist/MyBBTV-arm32.apk
+          cp app/build/outputs/apk/arm64/release/app-arm64-release.apk dist/MyBBTV-arm64.apk
+          cp app/build/outputs/apk/universal/release/app-universal-release.apk dist/MyBBTV-universal.apk
           ls -l dist
 
       - name: Upload artifacts
