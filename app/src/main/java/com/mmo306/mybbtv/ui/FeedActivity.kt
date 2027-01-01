@@ -146,6 +146,7 @@ class FeedActivity : Activity() {
     private val folderIds = HashMap<String, Long>()
     private var favFolderIdCache = 0L
     private var lastLaterSync = 0L
+    private var feedTouched = false
     private var lastReportBvid = ""
     private var lastHbAt = 0L
     private var pressedKind = -1
@@ -387,6 +388,7 @@ class FeedActivity : Activity() {
         snap.attachToRecyclerView(rv)
         // 触控：点击画面切换控件/收起列表
         rv.setOnClickListener {
+            feedTouched = true
             if (listVisible) {
                 hideList()
             } else if (overlayVisible) {
@@ -539,7 +541,10 @@ class FeedActivity : Activity() {
             vh.tv.text = tabs[pos].name
             val sel = pos == selected
             val focused = vh.box.isFocused
-            vh.tv.setTextColor(if (sel || focused) pink else tabDim)
+            vh.box.isSelected = sel
+            // 用状态选择器着色，避免聚焦高亮被选中/刷新覆盖
+            vh.tv.isSelected = sel || focused
+            vh.tv.setTextColor(resources.getColorStateList(R.color.tab_text, theme))
             vh.tv.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL)
             vh.underline.visibility = if (sel) View.VISIBLE else View.INVISIBLE
         }
@@ -565,6 +570,7 @@ class FeedActivity : Activity() {
 
     private fun selectTab(index: Int) {
         curTab = index
+        feedTouched = false
         tabAdapter.select(index)
         freshIdx = 1
         popPn = 1
@@ -581,10 +587,13 @@ class FeedActivity : Activity() {
         if (cached.isNotEmpty()) {
             plStatus.text = ""
             addItems(cached)
-            if (listVisible) focusListItem(0)
-            rv.post {
-                rv.scrollToPosition(0)
-                rv.post { if (currentPos == 0 && attachedPos == -1) onPageSettled(0) }
+            if (listVisible && !feedTouched) focusListItem(0)
+            if (!feedTouched) {
+                rv.post {
+                    if (feedTouched) return@post
+                    rv.scrollToPosition(0)
+                    rv.post { if (!feedTouched && currentPos == 0 && attachedPos == -1) onPageSettled(0) }
+                }
             }
         } else {
             plStatus.text = "加载中…"
@@ -599,10 +608,13 @@ class FeedActivity : Activity() {
                 plStatus.text = ""
                 if (items.isEmpty()) {
                     addItems(list)
-                    if (listVisible) focusListItem(0)
-                    rv.post {
-                        rv.scrollToPosition(0)
-                        rv.post { onPageSettled(0) }
+                    if (listVisible && !feedTouched) focusListItem(0)
+                    if (!feedTouched) {
+                        rv.post {
+                            if (feedTouched) return@post
+                            rv.scrollToPosition(0)
+                            rv.post { if (!feedTouched && attachedPos == -1) onPageSettled(0) }
+                        }
                     }
                 } else {
                     // 已有缓存：增量把新内容插到最上方，保留缓存内容与当前播放
@@ -1487,10 +1499,6 @@ class FeedActivity : Activity() {
             }
             FeedAdapter.A_SPEED -> {
                 showSpeedMenu()
-                return
-            }
-            FeedAdapter.A_EPISODES -> {
-                showEpisodesMenu()
                 return
             }
             FeedAdapter.A_DANMAKU -> {
@@ -2382,6 +2390,7 @@ class FeedActivity : Activity() {
                 return super.dispatchKeyEvent(event)
             }
             if (listVisible) {
+                feedTouched = true
                 val f = currentFocus
                 if (f == null && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN ||
                         k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_CENTER)) {

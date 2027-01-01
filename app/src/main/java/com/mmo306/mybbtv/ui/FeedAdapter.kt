@@ -92,7 +92,6 @@ class FeedAdapter(
         val btnFav: TextView = view.findViewById(R.id.btnFav)
         val btnLater: TextView = view.findViewById(R.id.btnLater)
         val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
-        val btnEpisodes: TextView = view.findViewById(R.id.btnEpisodes)
         val rvRelated: RecyclerView = view.findViewById(R.id.rvRelated)
         val upHeader: View = view.findViewById(R.id.upHeader)
         val tvUpTag: TextView = view.findViewById(R.id.tvUpTag)
@@ -121,14 +120,13 @@ class FeedAdapter(
         bindButton(vh.btnFav, A_FAV)
         bindButton(vh.btnLater, A_LATER)
         bindButton(vh.btnDanmaku, A_DANMAKU)
-        bindButton(vh.btnEpisodes, A_EPISODES)
         bindButton(vh.btnAuto, A_AUTO)
         bindButton(vh.btnSubtitle, A_SUBTITLE)
         bindButton(vh.btnSpeed, A_SPEED)
         bindButton(vh.btnQuality, A_QUALITY)
         bindButton(vh.btnSettings, A_SETTINGS)
         bindButton(vh.tvUpTag, A_STRIP_TOGGLE)
-        val circles = listOf(vh.btnFollow, vh.btnLike, vh.btnDislike, vh.btnCoin, vh.btnFav, vh.btnLater, vh.btnDanmaku, vh.btnEpisodes)
+        val circles = listOf(vh.btnFollow, vh.btnLike, vh.btnDislike, vh.btnCoin, vh.btnFav, vh.btnLater, vh.btnDanmaku)
         circles.forEach { it.nextFocusDownId = R.id.seekBar }
         vh.seekBar.nextFocusUpId = R.id.btnLike
         vh.seekBar.nextFocusDownId = R.id.btnAuto
@@ -173,6 +171,7 @@ class FeedAdapter(
         vh.rvRelated.clipChildren = false
         vh.rvRelated.clipToPadding = false
         vh.relatedAdapter = UpVideoAdapter { idx -> listener?.onAction(A_RELATED, idx) }
+        vh.relatedAdapter.attachRv(vh.rvRelated)
         vh.rvRelated.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
         vh.rvRelated.adapter = vh.relatedAdapter
         return vh
@@ -211,7 +210,6 @@ class FeedAdapter(
         holder.btnFav.tag = position
         holder.btnLater.tag = position
         holder.btnDanmaku.tag = position
-        holder.btnEpisodes.tag = position
         holder.btnAuto.tag = position
         holder.btnSubtitle.tag = position
         holder.btnSpeed.tag = position
@@ -280,11 +278,37 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
         val date: TextView = view.findViewById(R.id.upItemDate)
     }
 
+    private var rvRef: RecyclerView? = null
+
+    fun attachRv(rv: RecyclerView) {
+        rvRef = rv
+    }
+
     fun setAll(list: List<VideoItem>, current: String) {
+        // 保留横条内已有焦点位置，避免数据刷新把焦点弹回第一个
+        val rv = rvRef
+        var focusPos = -1
+        var hadFocus = false
+        if (rv != null) {
+            val f = rv.findFocus()
+            if (f != null) {
+                val p = rv.getChildAdapterPosition(f)
+                if (p >= 0) {
+                    focusPos = p
+                    hadFocus = true
+                }
+            }
+        }
         items.clear()
         items.addAll(list)
         currentBvid = current
         notifyDataSetChanged()
+        if (hadFocus && rv != null && items.isNotEmpty()) {
+            val target = focusPos.coerceIn(0, items.size - 1)
+            rv.post {
+                rv.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus()
+            }
+        }
     }
 
     fun setCurrent(bvid: String) {

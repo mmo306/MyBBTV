@@ -215,11 +215,6 @@
                     android:layout_marginStart="12dp"
                     android:text="弹" />
 
-                <TextView
-                    android:id="@+id/btnEpisodes"
-                    style="@style/CircleBtn"
-                    android:layout_marginStart="12dp"
-                    android:text="▽" />
             </LinearLayout>
 
             <LinearLayout

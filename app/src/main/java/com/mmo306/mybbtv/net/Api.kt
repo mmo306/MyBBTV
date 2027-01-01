@@ -519,7 +519,7 @@ object Api {
     }
 
     /** UP 主投稿（App 接口，风控较松）：/x/v2/space/archive/cursor */
-    private suspend fun userVideosAppPage(mid: Long, ps: Int, pn: Int): List<VideoItem> = withContext(Dispatchers.IO) {
+    private suspend fun userVideosAppPage(mid: Long, ps: Int, aidCursor: String): List<VideoItem> = withContext(Dispatchers.IO) {
         val params = sortedMapOf<String, String>()
         params["appkey"] = "dfca71928277209b"
         params["build"] = "8430300"
@@ -528,7 +528,7 @@ object Api {
         params["mobi_app"] = "android"
         params["order"] = "pubdate"
         params["platform"] = "android"
-        params["pn"] = pn.toString()
+        if (aidCursor.isNotEmpty()) params["aid"] = aidCursor
         params["ps"] = ps.toString()
         params["qn"] = "80"
         params["s_locale"] = "zh_CN"
@@ -545,7 +545,7 @@ object Api {
             .build()
         val text = client.newCall(req).execute().use { resp -> resp.body?.string() ?: "" }
         val r = try { JsonParser.parseString(text).asJsonObject } catch (_: Exception) { JsonObject() }
-        com.mmo306.mybbtv.AppLog.d("Api.userVideos", "app pn=$pn code=" + r.int("code") + " msg=" + r.str("message") + " n=" + r.obj("data").arr("item").size())
+        com.mmo306.mybbtv.AppLog.d("Api.userVideos", "app aid=$aidCursor code=" + r.int("code") + " msg=" + r.str("message") + " n=" + r.obj("data").arr("item").size() + " hasNext=" + r.obj("data").get("has_next"))
         if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "App 投稿接口失败" })
         val items = r.obj("data").arr("item").objects()
         items.map { j ->
@@ -571,19 +571,31 @@ object Api {
     private suspend fun userVideosApp(mid: Long, ps: Int): List<VideoItem> {
         val out = ArrayList<VideoItem>()
         val seen = HashSet<String>()
-        for (pn in 1..5) {
+        var aidCursor = ""
+        var pages = 0
+        while (pages < 20) {
             val page = try {
-                userVideosAppPage(mid, ps, pn)
+                userVideosAppPage(mid, ps, aidCursor)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
                 emptyList()
             }
             if (page.isEmpty()) break
+            var added = 0
             for (v in page) {
-                if (v.bvid.isNotEmpty() && seen.add(v.bvid)) out.add(v)
+                if (v.bvid.isNotEmpty() && seen.add(v.bvid)) {
+                    out.add(v)
+                    added++
+                }
             }
-            if (page.size < 20) break
+            pages++
+            if (added == 0) break
+            val lastAid = page.lastOrNull()?.aid ?: 0L
+            if (lastAid <= 0L) break
+            val nextCursor = lastAid.toString()
+            if (nextCursor == aidCursor) break
+            aidCursor = nextCursor
         }
         return out
     }
