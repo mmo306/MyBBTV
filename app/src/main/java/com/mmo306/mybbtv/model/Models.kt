@@ -23,8 +23,17 @@ data class VideoItem(
     val danmakuCount: Long = 0,
     val viewCount: Long = 0,
     val pubdate: Long = 0,
-    val viewers: String = ""
+    val viewers: String = "",
+    val watchedSec: Long = 0,
+    val historyKid: String = ""
 ) : Serializable
+
+data class FavFolder(
+    val id: Long = 0L,
+    val title: String = "",
+    val count: Int = 0,
+    val isDefault: Boolean = false
+)
 
 data class PlayData(
     val qn: Int = 80,
@@ -43,4 +52,12 @@ data class SponsorSeg(
     val start: Float = 0f,
     val end: Float = 0f,
     val uuid: String = ""
+)
+
+
+data class HistoryResult(
+    val items: List<VideoItem> = emptyList(),
+    val nextMax: Long = 0L,
+    val nextViewAt: Long = 0L,
+    val hasMore: Boolean = false
 )

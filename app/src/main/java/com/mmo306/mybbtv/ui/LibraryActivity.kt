@@ -1,6 +1,7 @@
 package com.mmo306.mybbtv.ui
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
@@ -10,6 +11,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mmo306.mybbtv.R
+import com.mmo306.mybbtv.formatDuration
+import com.mmo306.mybbtv.model.FavFolder
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
 import kotlinx.coroutines.CancellationException
@@ -20,7 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** 历史 / 收藏 列表页 */
+/** 历史 / 收藏（全部收藏夹） / 稍后播放 */
 class LibraryActivity : Activity() {
 
     private lateinit var rvList: RecyclerView
@@ -32,8 +35,13 @@ class LibraryActivity : Activity() {
     private val items = ArrayList<VideoItem>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
+
     private var mode = 0
+    private var curFolderId = 0L
+    private var curFolderTitle = ""
+    private var userTouched = false
     private val pink = Color.parseColor("#FB7299")
+    private val dim = Color.parseColor("#B3B8BF")
 
     private var attachedScale = 100
 
@@ -52,68 +60,104 @@ class LibraryActivity : Activity() {
         btnLater = findViewById(R.id.btnLater)
         tvStatus = findViewById(R.id.tvLibraryStatus)
 
-        listAdapter = ListAdapter(items, true, { }, { pos ->
-            if (pos in items.indices) {
-                val t = when (mode) {
-                    0 -> "历史"
-                    1 -> "收藏"
-                    else -> "稍后播放"
+        listAdapter = ListAdapter(
+            items,
+            true,
+            { },
+            { pos ->
+                if (pos in items.indices) {
+                    val t = when (mode) {
+                        0 -> "历史"
+                        1 -> curFolderTitle.ifEmpty { "收藏" }
+                        else -> "稍后播放"
+                    }
+                    FeedActivity.start(this, items, pos, t)
                 }
-                FeedActivity.start(this, items, pos, t)
-            }
-        })
+            },
+            { item -> historyMeta(item) },
+            { pos -> if (mode == 0 && pos in items.indices) confirmDeleteHistory(pos) }
+        )
         rvList.layoutManager = LinearLayoutManager(this)
         rvList.adapter = listAdapter
         rvList.itemAnimator = null
         rvList.overScrollMode = View.OVER_SCROLL_NEVER
-
         btnHistory.setOnClickListener { load(0) }
-        btnFav.setOnClickListener { load(1) }
+        btnFav.setOnClickListener { chooseFolder() }
         btnLater.setOnClickListener { load(2) }
         load(0)
     }
 
-    private fun load(m: Int) {
+    private fun historyMeta(item: VideoItem): String {
+        if (mode != 0) {
+            val parts = ArrayList<String>()
+            if (item.ownerName.isNotBlank()) parts.add(item.ownerName)
+            if (item.viewCount > 0) parts.add(item.viewCount.toString() + "播放")
+            return parts.joinToString(" · ")
+        }
+        val parts = ArrayList<String>()
+        if (item.ownerName.isNotBlank()) parts.add(item.ownerName)
+        if (item.watchedSec > 0) {
+            val w = item.watchedSec.coerceAtLeast(0)
+            val d = item.durationSec
+            parts.add(if (d > 0) "看到 " + formatDuration(w) + " / " + formatDuration(d) else "看到 " + formatDuration(w))
+        }
+        return parts.joinToString(" · ")
+    }
+
+    private fun confirmDeleteHistory(pos: Int) {
+        val item = items.getOrNull(pos) ?: return
+        AlertDialog.Builder(this, R.style.AppDialog)
+            .setTitle("删除观看记录")
+            .setMessage("确定删除这条观看历史？\n" + item.title)
+            .setPositiveButton("删除") { _, _ ->
+                scope.launch {
+                    try {
+                        Api.delHistory(item.historyKid)
+                        val p = items.indexOfFirst { it.bvid == item.bvid && it.historyKid == item.historyKid }
+                        if (p >= 0) {
+                            items.removeAt(p)
+                            listAdapter.notifyItemRemoved(p)
+                        }
+                        tvStatus.text = if (items.isEmpty()) "还没有观看记录" else ""
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        tvStatus.text = "删除失败：${e.message ?: "网络异常"}"
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun selectTab(m: Int) {
         mode = m
-        val dim = Color.parseColor("#B3B8BF")
         btnHistory.setTextColor(if (m == 0) pink else dim)
         btnFav.setTextColor(if (m == 1) pink else dim)
         btnLater.setTextColor(if (m == 2) pink else dim)
+    }
+
+    private fun clearList(status: String) {
         job?.cancel()
         items.clear()
         listAdapter.notifyDataSetChanged()
-        tvStatus.text = "加载中…"
+        tvStatus.text = status
+    }
+
+    private fun load(m: Int) {
+        selectTab(m)
+        clearList("加载中…")
+        userTouched = false
         job = scope.launch {
             try {
                 if (m != 0 && !Api.isLogin()) {
                     tvStatus.text = if (m == 1) "登录后可查看收藏" else "登录后可查看稍后再看"
                     return@launch
                 }
-                val list = when (m) {
-                    0 -> Api.history()
-                    1 -> {
-                        val fid = Api.favFolderId()
-                        if (fid <= 0L) {
-                            tvStatus.text = "未找到收藏夹"
-                            return@launch
-                        }
-                        Api.favList(fid, 1)
-                    }
-                    else -> Api.laterList(1)
-                }
-                items.addAll(list)
-                listAdapter.notifyDataSetChanged()
-                tvStatus.text = if (items.isEmpty()) {
-                    when (m) {
-                        0 -> "还没有观看记录"
-                        1 -> "收藏夹是空的"
-                        else -> "稍后再看列表是空的"
-                    }
-                } else ""
-                if (items.isNotEmpty()) {
-                    rvList.postDelayed({
-                        rvList.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
-                    }, 120)
+                when (m) {
+                    0 -> loadHistoryAll()
+                    2 -> loadLaterAll()
+                    else -> loadFavAll()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -123,10 +167,148 @@ class LibraryActivity : Activity() {
         }
     }
 
+    private fun addItems(list: List<VideoItem>) {
+        val fresh = list.filter { v -> v.bvid.isNotEmpty() && items.none { it.bvid == v.bvid } }
+        if (fresh.isEmpty()) return
+        val start = items.size
+        items.addAll(fresh)
+        if (start == 0) {
+            listAdapter.notifyDataSetChanged()
+            if (!userTouched && currentFocus == null) focusFirst()
+        } else {
+            listAdapter.notifyItemRangeInserted(start, fresh.size)
+        }
+    }
+
+    /** 历史：游标翻页，自动连续加载完所有页（最多 60 页） */
+    private suspend fun loadHistoryAll() {
+        var max = 0L
+        var viewAt = 0L
+        var pages = 0
+        while (pages < 60) {
+            val res = Api.history(max, viewAt)
+            if (res.items.isEmpty()) break
+            addItems(res.items)
+            pages++
+            tvStatus.text = if (items.isEmpty()) "加载中…" else "已加载 " + items.size + " 条"
+            if (!res.hasMore) break
+            max = res.nextMax
+            viewAt = res.nextViewAt
+        }
+        if (items.isEmpty()) tvStatus.text = "还没有观看记录"
+        else tvStatus.text = "共 " + items.size + " 条历史"
+    }
+
+    /** 稍后再看：按页自动加载全部 */
+    private suspend fun loadLaterAll() {
+        var page = 1
+        while (page <= 60) {
+            val list = Api.laterList(page)
+            if (list.isEmpty()) break
+            addItems(list)
+            tvStatus.text = if (items.isEmpty()) "加载中…" else "共 " + items.size + " 个稍后再看"
+            if (list.size < 20) break
+            page++
+        }
+        if (items.isEmpty()) tvStatus.text = "稍后再看列表是空的"
+        else tvStatus.text = "共 " + items.size + " 个稍后再看"
+    }
+
+    /** 收藏夹：按页自动加载全部 */
+    private suspend fun loadFavAll() {
+        val fid = curFolderId
+        if (fid <= 0L) return
+        var page = 1
+        while (page <= 80) {
+            val list = Api.favList(fid, page)
+            if (list.isEmpty()) break
+            addItems(list)
+            tvStatus.text = curFolderTitle + " · 已加载 " + items.size + " 个视频"
+            if (list.size < 20) break
+            page++
+        }
+        tvStatus.text = curFolderTitle + " · 共 " + items.size + " 个视频"
+    }
+
+    private fun chooseFolder() {
+        selectTab(1)
+        clearList("加载中…")
+        userTouched = false
+        job = scope.launch {
+            if (!Api.isLogin()) {
+                tvStatus.text = "登录后可查看收藏"
+                return@launch
+            }
+            val folders: List<FavFolder> = try {
+                Api.favFolders()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                tvStatus.text = "收藏夹加载失败：${e.message ?: "网络异常"}"
+                return@launch
+            }
+            if (folders.isEmpty()) {
+                tvStatus.text = "没有找到收藏夹"
+                return@launch
+            }
+            tvStatus.text = "选择收藏夹"
+            val labels = folders.map { it.title + "（" + it.count + "）" }.toTypedArray()
+            AlertDialog.Builder(this@LibraryActivity, R.style.AppDialog)
+                .setTitle("选择收藏夹")
+                .setItems(labels) { _, which ->
+                    val f = folders[which]
+                    curFolderId = f.id
+                    curFolderTitle = f.title
+                    clearList("加载中…")
+                    userTouched = false
+                    job = scope.launch {
+                        try {
+                            loadFavAll()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            tvStatus.text = "加载失败：${e.message ?: "网络异常"}"
+                        }
+                    }
+                }
+                .setOnCancelListener { if (items.isEmpty()) tvStatus.text = "选择收藏夹" }
+                .show()
+        }
+    }
+
+    private fun focusFirst() {
+        if (items.isNotEmpty()) {
+            rvList.postDelayed({
+                rvList.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+            }, 120)
+        }
+    }
+
+    private fun isOnTabBar(): Boolean {
+        val f = currentFocus ?: return false
+        return f === btnHistory || f === btnFav || f === btnLater
+    }
+
+    private fun focusCurrentTab() {
+        when (mode) {
+            0 -> btnHistory
+            1 -> btnFav
+            else -> btnLater
+        }.requestFocus()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            finish()
-            return true
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                // 第一次返回：焦点回到当前所在分区栏；再按返回才回主页
+                if (isOnTabBar()) {
+                    finish()
+                } else {
+                    focusCurrentTab()
+                }
+                return true
+            }
+            userTouched = true
         }
         return super.dispatchKeyEvent(event)
     }

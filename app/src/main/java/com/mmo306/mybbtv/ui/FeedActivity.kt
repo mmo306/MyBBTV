@@ -141,6 +141,8 @@ class FeedActivity : Activity() {
     private val folderIds = HashMap<String, Long>()
     private var favFolderIdCache = 0L
     private var lastLaterSync = 0L
+    private var lastReportBvid = ""
+    private var lastHbAt = 0L
     private var playingBvid = ""
     private val upCache = HashMap<Long, List<VideoItem>>()
 
@@ -218,6 +220,7 @@ class FeedActivity : Activity() {
                 updateSubtitle(h)
             }
             saveProgressTick()
+            reportHeartbeat(false)
             maybeSkipSponsor()
             handler.postDelayed(this, 500)
         }
@@ -662,6 +665,7 @@ class FeedActivity : Activity() {
     // ---------------- 页面切换 ----------------
 
     private fun handleEnded() {
+        reportHeartbeat(force = true, finished = true)
         val bvid = playingBvid.ifEmpty { items.getOrNull(currentPos)?.bvid ?: "" }
         if (bvid.isNotEmpty()) Prefs.clearProgress(bvid)
         when (Prefs.playMode) {
@@ -711,6 +715,7 @@ class FeedActivity : Activity() {
             return
         }
         if (attachedPos >= 0 && attachedPos != pos) {
+            reportHeartbeat(force = true)
             // 保存旧视频进度（以播放器实际在播的 bvid 为准，避免快速切换时存错视频）
             val oldBvid = playingBvid.ifEmpty { items.getOrNull(attachedPos)?.bvid ?: "" }
             if (oldBvid.isNotEmpty() && player.currentPosition > 0) {
@@ -725,6 +730,7 @@ class FeedActivity : Activity() {
         overlayVisible = false
         readyPos = -1
         lastSavedPos = -1L
+        lastHbAt = System.currentTimeMillis()
         sponsorSegs = emptyList()
         sponsorBvid = ""
         sponsorSkipped.clear()
@@ -764,6 +770,7 @@ class FeedActivity : Activity() {
         val pos = currentPos
         syncActionState(item)
         loadDetail(item)
+        reportHistoryStart(item)
         // 首帧之后再依次做低优先级请求，避免弱网/老电视上抢占带宽导致首帧更慢
         handler.postDelayed({
             if (currentPos == pos) {
@@ -1053,6 +1060,45 @@ class FeedActivity : Activity() {
                 }
                 if (Prefs.sponsorToast) showHint("已空降跳过：" + seg.name)
                 break
+            }
+        }
+    }
+
+    /** 上报观看历史（服务端记录「看过」，使历史记录同步） */
+    private fun reportHistoryStart(item: VideoItem) {
+        if (!Api.isLogin() || item.aid <= 0L) return
+        if (lastReportBvid == item.bvid) return
+        lastReportBvid = item.bvid
+        scope.launch {
+            try {
+                Api.historyReport(item.aid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 上报播放进度（web heartbeat，同步观看进度到服务端） */
+    private fun reportHeartbeat(force: Boolean = false, finished: Boolean = false) {
+        if (!Api.isLogin()) return
+        val bvid = playingBvid
+        if (bvid.isEmpty() || curCid <= 0L) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastHbAt < 15_000L) return
+        lastHbAt = now
+        val totalMs = if (curDurMs > 0) curDurMs else player.duration
+        val posSec = if (finished) {
+            (if (totalMs > 0) totalMs else player.currentPosition) / 1000
+        } else {
+            player.currentPosition / 1000
+        }
+        scope.launch {
+            try {
+                Api.heartBeat(bvid, curCid, posSec.coerceAtLeast(0))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             }
         }
     }

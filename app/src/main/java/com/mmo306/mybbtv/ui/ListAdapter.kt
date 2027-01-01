@@ -20,7 +20,9 @@ class ListAdapter(
     private val items: MutableList<VideoItem>,
     private val showMeta: Boolean = false,
     private val onFocus: (Int) -> Unit,
-    private val onClick: (Int) -> Unit
+    private val onClick: (Int) -> Unit,
+    private val metaFormatter: ((VideoItem) -> String)? = null,
+    private val onLongClick: ((Int) -> Unit)? = null
 ) : RecyclerView.Adapter<ListAdapter.VH>() {
 
     private val pink = Color.parseColor("#FB7299")
@@ -48,6 +50,13 @@ class ListAdapter(
             if (focused) onFocus(vh.bindingAdapterPosition)
         }
         v.setOnClickListener { onClick(vh.bindingAdapterPosition) }
+        if (onLongClick != null) {
+            v.setOnLongClickListener {
+                val p = vh.bindingAdapterPosition
+                if (p >= 0) onLongClick(p)
+                true
+            }
+        }
         return vh
     }
 
@@ -62,11 +71,14 @@ class ListAdapter(
         holder.title.setTextColor(if (holder.view.isFocused) pink else white)
         holder.playingTag.visibility = if (holder.view.isFocused) View.VISIBLE else View.GONE
         if (showMeta) {
-            val parts = ArrayList<String>()
-            if (item.ownerName.isNotBlank()) parts.add(item.ownerName)
-            if (item.viewCount > 0) parts.add(formatCount(item.viewCount) + "播放")
-            holder.meta.text = parts.joinToString(" · ")
-            holder.meta.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
+            val txt = metaFormatter?.invoke(item)?.takeIf { it.isNotBlank() } ?: run {
+                val parts = ArrayList<String>()
+                if (item.ownerName.isNotBlank()) parts.add(item.ownerName)
+                if (item.viewCount > 0) parts.add(formatCount(item.viewCount) + "播放")
+                parts.joinToString(" · ")
+            }
+            holder.meta.text = txt
+            holder.meta.visibility = if (txt.isEmpty()) View.GONE else View.VISIBLE
         } else {
             holder.meta.visibility = View.GONE
         }

@@ -575,18 +575,19 @@ object Api {
     }
 
     /** 观看历史 */
-    suspend fun history(): List<VideoItem> {
-        // 观看历史：/x/web-interface/history/cursor（参数与 PiliPlus 一致：type=all, ps, max, view_at）
+    suspend fun history(max: Long = 0L, viewAt: Long = 0L): com.mmo306.mybbtv.model.HistoryResult {
+        // 观看历史：/x/web-interface/history/cursor（type=all, ps=20, max, view_at 游标翻页）
         val r = api(
             "https://api.bilibili.com", "/x/web-interface/history/cursor",
             linkedMapOf(
                 "type" to "all",
                 "ps" to "20",
-                "max" to "0",
-                "view_at" to "0"
+                "max" to max.toString(),
+                "view_at" to viewAt.toString()
             )
         )
-        val list = r.obj("data").arr("list").objects()
+        val d = r.obj("data")
+        val list = d.arr("list").objects()
         try {
             if (list.isNotEmpty()) {
                 val f = list[0]
@@ -595,12 +596,10 @@ object Api {
                     "code=" + r.int("code") + " n=" + list.size + " keys=" + f.keySet() +
                         " title=" + f.str("title") + " hasHistory=" + f.has("history")
                 )
-            } else {
-                com.mmo306.mybbtv.AppLog.d("Api.history", "code=" + r.int("code") + " empty msg=" + r.str("message"))
             }
         } catch (_: Exception) {
         }
-        if (r.int("code") != 0) return emptyList()
+        if (r.int("code") != 0) return com.mmo306.mybbtv.model.HistoryResult()
         val out = ArrayList<VideoItem>()
         for (j in list) {
             val h = j.obj("history")
@@ -611,6 +610,8 @@ object Api {
             var cid = h.long("cid")
             if (cid <= 0L) cid = j.long("cid")
             if (bvid.isEmpty()) continue
+            val dur = j.long("duration")
+            val prog = j.long("progress").let { if (it < 0) dur else it }
             out.add(
                 VideoItem(
                     bvid = bvid,
@@ -618,13 +619,20 @@ object Api {
                     cid = cid,
                     title = j.str("title"),
                     cover = fixCover(j.str("cover")),
-                    durationSec = j.long("duration"),
+                    durationSec = dur,
                     ownerName = j.str("author_name").ifEmpty { j.str("author") },
-                    pubdate = j.long("view_at")
+                    pubdate = j.long("view_at"),
+                    watchedSec = prog.coerceAtLeast(0),
+                    historyKid = j.str("kid")
                 )
             )
         }
-        return out
+        val cursor = d.obj("cursor")
+        val nextMax = cursor.long("max")
+        val nextViewAt = cursor.long("view_at")
+        val hasMore = out.isNotEmpty() && (nextMax > 0L || nextViewAt > 0L) &&
+            !(nextMax == max && nextViewAt == viewAt && max != 0L)
+        return com.mmo306.mybbtv.model.HistoryResult(out, nextMax, nextViewAt, hasMore)
     }
 
     /** 稍后再看列表 */
@@ -692,6 +700,95 @@ object Api {
         }
         if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "移出稍后再看失败" })
         return true
+    }
+
+    /** 删除单条观看历史 */
+    suspend fun delHistory(kid: String): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/v2/history/delete",
+            mapOf("kid" to kid, "jsonp" to "jsonp", "csrf" to csrf())
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "删除历史失败" })
+        return true
+    }
+
+    /** 上报观看历史（让服务端记录观看记录；type=3 稿件） */
+    suspend fun historyReport(aid: Long, type: Int = 3): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/v2/history/report",
+            mapOf("aid" to aid.toString(), "type" to type.toString(), "csrf" to csrf())
+        )
+        com.mmo306.mybbtv.AppLog.d("Api.report", "history aid=$aid code=" + r.int("code") + " msg=" + r.str("message"))
+        return r.int("code") == 0
+    }
+
+    /** 上报播放进度（web heartbeat，同步观看进度） */
+    suspend fun heartBeat(bvid: String, cid: Long, playedSec: Long): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/click-interface/web/heartbeat",
+            mapOf(
+                "bvid" to bvid,
+                "cid" to cid.toString(),
+                "played_time" to playedSec.toString(),
+                "type" to "3",
+                "csrf" to csrf()
+            )
+        )
+        com.mmo306.mybbtv.AppLog.d("Api.report", "heartbeat bvid=$bvid cid=$cid t=$playedSec code=" + r.int("code") + " msg=" + r.str("message"))
+        return r.int("code") == 0
+    }
+
+    /** 全部收藏夹（创建的 + 收藏的） */
+    suspend fun favFolders(): List<com.mmo306.mybbtv.model.FavFolder> {
+        val out = ArrayList<com.mmo306.mybbtv.model.FavFolder>()
+        val mid = loginMid()
+        if (mid <= 0L) return out
+        // 自己创建的
+        try {
+            val r = api(
+                "https://api.bilibili.com", "/x/v3/fav/folder/created/list-all",
+                mapOf("up_mid" to mid.toString(), "web_location" to "333.1387"),
+                signed = true
+            )
+            for (f in r.obj("data").arr("list").objects()) {
+                val id = f.long("id")
+                if (id <= 0L) continue
+                out.add(
+                    com.mmo306.mybbtv.model.FavFolder(
+                        id = id,
+                        title = f.str("title").ifEmpty { "未命名收藏夹" },
+                        count = f.int("media_count"),
+                        isDefault = f.int("fav_state") != 0 && out.isEmpty()
+                    )
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        // 收藏的（别人创建的）
+        try {
+            val r = api(
+                "https://api.bilibili.com", "/x/v3/fav/folder/collected/list",
+                mapOf("up_mid" to mid.toString(), "pn" to "1", "ps" to "100", "platform" to "web"),
+                signed = true
+            )
+            for (f in r.obj("data").arr("list").objects()) {
+                val id = f.long("id")
+                if (id <= 0L || out.any { it.id == id }) continue
+                out.add(
+                    com.mmo306.mybbtv.model.FavFolder(
+                        id = id,
+                        title = f.str("title").ifEmpty { "未命名收藏夹" },
+                        count = f.int("media_count")
+                    )
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        return out
     }
 
     /** 收藏夹：默认收藏夹（第一个）id */
