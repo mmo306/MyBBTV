@@ -168,25 +168,31 @@ class FeedActivity : Activity() {
     private var seasonTitle = ""
     private var seekHoldDir = 0
     private var seekHoldStarted = false
+    private var seekHoldTargetMs = 0L
+    private var seekHoldLastSeekAt = 0L
     private val seekHoldRunnable = object : Runnable {
         override fun run() {
             if (seekHoldDir == 0) return
             seekHoldStarted = true
             val dur = player.duration
             if (dur > 0) {
-                var target = player.currentPosition + seekHoldDir * 1500L
-                if (target < 0) target = 0
-                if (target > dur) target = dur
-                try {
-                    player.seekTo(target)
-                } catch (_: Exception) {
-                }
+                seekHoldTargetMs = (seekHoldTargetMs + seekHoldDir * 1500L).coerceIn(0L, dur)
+                // 进度条与时间平滑更新
                 val h = activeHolder()
                 if (h != null) {
-                    val p = ((target * 1000) / dur).toInt().coerceIn(0, 1000)
+                    val p = ((seekHoldTargetMs * 1000) / dur).toInt().coerceIn(0, 1000)
                     h.seekBar.progress = p
                     h.progressAlways.progress = p
-                    h.tvTime.text = formatDuration(target / 1000) + " / " + formatDuration(dur / 1000)
+                    h.tvTime.text = formatDuration(seekHoldTargetMs / 1000) + " / " + formatDuration(dur / 1000)
+                }
+                // 实际 seek 做节流（约 3 次/秒），避免快进过快触发播放器错误
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - seekHoldLastSeekAt >= 320L) {
+                    seekHoldLastSeekAt = now
+                    try {
+                        player.seekTo(seekHoldTargetMs)
+                    } catch (_: Exception) {
+                    }
                 }
             }
             handler.postDelayed(this, 100)
@@ -1177,7 +1183,7 @@ class FeedActivity : Activity() {
                 playingBvid = item.bvid
                 player.setMediaSource(source, true)
                 val saved = Prefs.progressOf(item.bvid)
-                if (!forceDurl && saved > 5000L && (d.durationMs <= 0L || saved < d.durationMs - 5000L)) {
+                if (saved > 5000L && (d.durationMs <= 0L || saved < d.durationMs - 5000L)) {
                     player.seekTo(saved)
                     showHint("已从上次进度继续 " + formatDuration(saved / 1000))
                 }
@@ -2122,14 +2128,27 @@ class FeedActivity : Activity() {
         stopSeekHold()
         seekHoldDir = dir
         seekHoldStarted = false
+        seekHoldTargetMs = try {
+            player.currentPosition
+        } catch (_: Exception) {
+            0L
+        }
+        seekHoldLastSeekAt = 0L
         handler.postDelayed(seekHoldRunnable, 260)
     }
 
     private fun stopSeekHold(): Boolean {
         val moved = seekHoldStarted
+        val target = seekHoldTargetMs
         seekHoldDir = 0
         seekHoldStarted = false
         handler.removeCallbacks(seekHoldRunnable)
+        if (moved) {
+            try {
+                player.seekTo(target.coerceAtLeast(0L))
+            } catch (_: Exception) {
+            }
+        }
         return moved
     }
 
