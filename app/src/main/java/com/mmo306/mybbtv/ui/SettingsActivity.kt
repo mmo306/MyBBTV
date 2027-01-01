@@ -51,6 +51,7 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
+        fitSystemBars()
         tvTitle = findViewById(R.id.tvTitle)
         container = findViewById(R.id.container)
         renderMain()

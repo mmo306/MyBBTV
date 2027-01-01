@@ -44,6 +44,7 @@ class SponsorSettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_sponsor)
+        fitSystemBars()
         container = findViewById(R.id.container)
         render()
         scope.launch {

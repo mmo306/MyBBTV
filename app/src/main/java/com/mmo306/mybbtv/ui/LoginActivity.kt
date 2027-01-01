@@ -38,6 +38,7 @@ class LoginActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_login)
+        fitSystemBars()
         qrView = findViewById(R.id.qr)
         tvStatus = findViewById(R.id.tvStatus)
         start()

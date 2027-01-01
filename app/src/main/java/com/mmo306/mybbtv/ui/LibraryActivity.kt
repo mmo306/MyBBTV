@@ -44,6 +44,7 @@ class LibraryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_library)
+        fitSystemBars()
         rvList = findViewById(R.id.rvList)
         btnHistory = findViewById(R.id.btnHistory)
         btnFav = findViewById(R.id.btnFav)

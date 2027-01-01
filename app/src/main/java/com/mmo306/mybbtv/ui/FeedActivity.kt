@@ -111,6 +111,7 @@ class FeedActivity : Activity() {
 
     private lateinit var root: FrameLayout
     private lateinit var rv: RecyclerView
+    private lateinit var playerMain: androidx.media3.ui.PlayerView
     private lateinit var tvHint: TextView
     private lateinit var adapter: FeedAdapter
     private lateinit var snap: PagerSnapHelper
@@ -235,14 +236,20 @@ class FeedActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_feed)
+        fitSystemBars()
 
         root = findViewById(R.id.root)
         rv = findViewById(R.id.rv)
+        playerMain = findViewById(R.id.playerMain)
         tvHint = findViewById(R.id.tvHint)
         tvHint.outline(3.5f)
         wasLoggedIn = Api.isLogin()
 
         player = PlayerSources.newPlayer(this)
+        playerMain.setUseController(false)
+        playerMain.player = player
+        playerMain.resizeMode =
+            if (Prefs.fillScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 val h = activeHolder() ?: return
@@ -676,7 +683,7 @@ class FeedActivity : Activity() {
             }
             return
         }
-        if (attachedPos == pos && holder.playerView.player === player && player.mediaItemCount > 0) {
+        if (attachedPos == pos && player.mediaItemCount > 0) {
             currentPos = pos
             return
         }
@@ -687,7 +694,6 @@ class FeedActivity : Activity() {
                 Prefs.saveProgress(oldBvid, player.currentPosition)
             }
             (rv.findViewHolderForAdapterPosition(attachedPos) as? FeedAdapter.VH)?.let {
-                it.playerView.player = null
                 it.danmaku.clear()
                 it.overlay.visibility = View.GONE
             }
@@ -706,8 +712,6 @@ class FeedActivity : Activity() {
         currentPos = pos
         applyViewConfig(holder)
         holder.danmaku.positionProvider = { player.currentPosition }
-        holder.playerView.setUseController(false)
-        holder.playerView.player = player
         holder.poster.visibility = View.VISIBLE
         holder.seekBar.progress = 0
         holder.progressAlways.progress = 0
@@ -757,7 +761,7 @@ class FeedActivity : Activity() {
         holder.danmaku.blockWords = Prefs.danmakuBlock
         holder.danmaku.setTextSizeSp(Prefs.danmakuTextSp())
         holder.danmaku.danmakuEnabled = Prefs.danmakuOn
-        holder.playerView.resizeMode =
+        playerMain.resizeMode =
             if (Prefs.fillScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
         holder.progressAlways.visibility = if (Prefs.alwaysProgress) View.VISIBLE else View.GONE
     }

@@ -64,7 +64,6 @@ class FeedAdapter(
 
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
         val poster: ImageView = view.findViewById(R.id.poster)
-        val playerView: PlayerView = view.findViewById(R.id.playerView)
         val danmaku: DanmakuView = view.findViewById(R.id.danmakuView)
         val tvSubtitle: TextView = view.findViewById(R.id.tvSubtitle)
         val loadingInfo: View = view.findViewById(R.id.loadingInfo)
@@ -179,8 +178,6 @@ class FeedAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
-        holder.playerView.player = null
-        holder.playerView.setUseController(false)
         holder.danmaku.clear()
         holder.overlay.visibility = View.GONE
         holder.tvSubtitle.visibility = View.GONE

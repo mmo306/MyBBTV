@@ -70,6 +70,7 @@ class SearchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_search)
+        fitSystemBars()
 
         tvQuery = findViewById(R.id.tvQuery)
         rvKeys = findViewById(R.id.rvKeys)

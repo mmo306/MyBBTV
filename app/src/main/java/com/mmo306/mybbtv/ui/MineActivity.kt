@@ -47,6 +47,7 @@ class MineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_mine)
+        fitSystemBars()
         avatar = findViewById(R.id.avatar)
         tvName = findViewById(R.id.tvName)
         tvInfo = findViewById(R.id.tvInfo)
