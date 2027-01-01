@@ -10,3 +10,5 @@
 local.properties
 app/build
 .kotlin
+key.jks
+key.properties

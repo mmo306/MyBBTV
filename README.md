@@ -52,3 +52,13 @@
 
 - 仅供个人学习与自用；接口与清晰度受 B站 风控和会员状态影响。
 - 未使用 B站 商标与素材。
+
+## 关于发布与签名
+
+- 发布格式对齐 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)：Release 名称 = tag（如 `v1.3.2`），
+  产物命名 `MyBBTV_android_<版本>_<commit7>_<abi>.apk`（abi = `armeabi-v7a` / `arm64-v8a` / `universal`），
+  发布说明包含「特别鸣谢 PiliPlus」与本次更新内容。特别感谢 PiliPlus 项目。
+- 固定签名：仓库配置以下 4 个 Actions Secret 后，流水线会用同一把发布密钥签名，升级不用卸载重装：
+  - `SIGN_KEYSTORE_BASE64`：keystore 文件（jks）的 base64
+  - `KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`
+  未配置时自动退回 debug 签名（仅测试用）。
