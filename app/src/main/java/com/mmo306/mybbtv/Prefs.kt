@@ -40,6 +40,11 @@ object Prefs {
         get() = sp.getString("danmaku_block", "") ?: ""
         set(v) = sp.edit().putString("danmaku_block", v).apply()
 
+    /** 全屏横条模式：0 推荐（相关推荐） 1 投稿（UP 主作品） */
+    var stripMode: Int
+        get() = sp.getInt("strip_mode", 0)
+        set(v) = sp.edit().putInt("strip_mode", v.coerceIn(0, 1)).apply()
+
     var subtitleOn: Boolean
         get() = sp.getBoolean("subtitle_on", true)
         set(v) = sp.edit().putBoolean("subtitle_on", v).apply()

@@ -162,7 +162,7 @@ class FeedActivity : Activity() {
     private var speed = 1f
     private var readyPos = -1
     private var lastSavedPos = -1L
-    private var stripRelatedMode = false
+    private var playError = false
     private var attachedScale = 100
 
     private var subs: List<Triple<Float, Float, String>> = emptyList()
@@ -185,6 +185,7 @@ class FeedActivity : Activity() {
     private var snapProgress = false
     private var snapSubtitle = false
     private var snapViewers = false
+    private var snapSponsor = false
 
     private val pink = Color.parseColor("#FB7299")
     private val tabDim = Color.parseColor("#B1AAA3")
@@ -229,6 +230,7 @@ class FeedActivity : Activity() {
         root = findViewById(R.id.root)
         rv = findViewById(R.id.rv)
         tvHint = findViewById(R.id.tvHint)
+        tvHint.outline(3.5f)
         wasLoggedIn = Api.isLogin()
 
         player = PlayerSources.newPlayer(this)
@@ -588,7 +590,12 @@ class FeedActivity : Activity() {
         val bvid = items.getOrNull(currentPos)?.bvid ?: ""
         if (bvid.isNotEmpty()) Prefs.clearProgress(bvid)
         when (Prefs.playMode) {
-            0 -> goNext()
+            0 -> {
+                if (Prefs.autoNext) goNext() else {
+                    showOverlay(false)
+                    showHint("播放结束")
+                }
+            }
             1 -> {
                 player.seekTo(0)
                 player.play()
@@ -645,7 +652,7 @@ class FeedActivity : Activity() {
         sponsorSegs = emptyList()
         sponsorBvid = ""
         sponsorSkipped.clear()
-        stripRelatedMode = false
+        playError = false
         if (panelVisible) closePanel(false)
         handler.removeCallbacks(hideOverlayTask)
         attachedPos = pos
@@ -661,6 +668,14 @@ class FeedActivity : Activity() {
         adapter.bindInfo(holder, item)
         playItem(holder, item)
         maybeLoadMore(pos)
+    }
+
+    private fun loadStrip(holder: FeedAdapter.VH, item: VideoItem) {
+        if (Prefs.stripMode == 0) {
+            fallbackRelated(holder, item.bvid)
+        } else {
+            loadUpVideos(holder, item)
+        }
     }
 
     private fun onPageReady(holder: FeedAdapter.VH, item: VideoItem) {
@@ -680,7 +695,7 @@ class FeedActivity : Activity() {
         handler.postDelayed({
             if (currentPos == pos) {
                 preload(pos + 1)
-                loadUpVideos(holder, item)
+                loadStrip(holder, item)
             }
         }, 2600)
         handler.postDelayed({
@@ -759,6 +774,7 @@ class FeedActivity : Activity() {
     }
 
     private fun playItem(holder: FeedAdapter.VH, item: VideoItem, forceDurl: Boolean = false) {
+        playError = false
         playJob?.cancel()
         dmJob?.cancel()
         detailJob?.cancel()
@@ -818,9 +834,10 @@ class FeedActivity : Activity() {
     }
 
     private fun showPlayerError(error: PlaybackException) {
+        playError = true
         val h = activeHolder() ?: return
         h.tvLoadingBox.visibility = View.VISIBLE
-        h.tvLoading.text = "播放失败：${error.errorCodeName}"
+        h.tvLoading.text = "播放失败（${error.errorCodeName}）\n按 OK 重试，或上下键切换视频"
     }
 
     // ---------------- 弹幕 / 字幕 / 详情 / UP 主视频 / 观看人数 / 空降 ----------------
@@ -1043,10 +1060,10 @@ class FeedActivity : Activity() {
         holder.upHeader.visibility = View.VISIBLE
         if (isUp) {
             val idx = holder.relatedAdapter.currentIndex()
-            holder.tvUpTag.text = "≡ 最新"
+            holder.tvUpTag.text = "投稿"
             holder.tvUpTitle.text = "Ta的作品 (" + (if (idx >= 0) idx + 1 else 1) + "/" + list.size + ")"
         } else {
-            holder.tvUpTag.text = "≡ 推荐"
+            holder.tvUpTag.text = "推荐"
             holder.tvUpTitle.text = "相关推荐"
         }
     }
@@ -1157,14 +1174,10 @@ class FeedActivity : Activity() {
             FeedAdapter.A_STRIP_TOGGLE -> {
                 val h = activeHolder() ?: return
                 val it = items.getOrNull(currentPos) ?: return
-                stripRelatedMode = !stripRelatedMode
-                if (stripRelatedMode) {
-                    fallbackRelated(h, it.bvid)
-                    showHint("横条已切换：相关推荐")
-                } else {
-                    loadUpVideos(h, it)
-                    showHint("横条已切换：UP 主视频")
-                }
+                Prefs.stripMode = if (Prefs.stripMode == 0) 1 else 0
+                h.tvUpTag.text = if (Prefs.stripMode == 0) "推荐" else "投稿"
+                loadStrip(h, it)
+                showHint(if (Prefs.stripMode == 0) "横条已切换：相关推荐（下次进入仍记住）" else "横条已切换：UP 主投稿（下次进入仍记住）")
                 return
             }
             FeedAdapter.A_RELATED -> {
@@ -1369,6 +1382,16 @@ class FeedActivity : Activity() {
     }
 
     private fun togglePlay() {
+        if (playError) {
+            playError = false
+            val h = activeHolder()
+            val it = items.getOrNull(currentPos)
+            if (h != null && it != null) {
+                playCache.remove(it.bvid)
+                playItem(h, it)
+            }
+            return
+        }
         if (player.isPlaying) {
             player.pause()
             if (!listVisible) showOverlay(false)
@@ -1836,6 +1859,7 @@ class FeedActivity : Activity() {
         snapProgress = Prefs.alwaysProgress
         snapSubtitle = Prefs.subtitleOn
         snapViewers = Prefs.showViewers
+        snapSponsor = Prefs.sponsorBlock
     }
 
     override fun onPause() {
@@ -1881,6 +1905,13 @@ class FeedActivity : Activity() {
                 }
                 if (snapViewers != Prefs.showViewers) {
                     items.getOrNull(currentPos)?.let { if (Prefs.showViewers && curCid > 0) loadViewers(it.bvid, curCid) }
+                }
+                if (snapSponsor != Prefs.sponsorBlock) {
+                    if (Prefs.sponsorBlock) {
+                        items.getOrNull(currentPos)?.let { if (curCid > 0) loadSponsor(it.bvid, curCid) }
+                    } else {
+                        sponsorSegs = emptyList()
+                    }
                 }
             }
         }

@@ -199,7 +199,7 @@ class SettingsActivity : Activity() {
         page = 2
         tvTitle.text = "音视频设置"
         clear()
-        addRow("开启硬解", "以较低功耗播放视频，若异常卡死请关闭；当前：" + onOff(Prefs.hwDecode)) {
+        addRow("开启硬解", "以较低功耗播放视频，若异常卡死请关闭（重启应用生效）；当前：" + onOff(Prefs.hwDecode)) {
             Prefs.hwDecode = !Prefs.hwDecode
             renderMedia()
         }
@@ -237,12 +237,12 @@ class SettingsActivity : Activity() {
                 renderMedia()
             }
         }
-        addRow("最大缓存大小", "当前：" + cacheSizeMBLabel() + "（默认 100MB，适配普通电视）") {
+        addRow("最大缓存大小", "当前：" + cacheSizeMBLabel() + "（默认 100MB，适配普通电视；改大小重启后生效）") {
             var cur = cacheOptions.indexOfFirst { it == Prefs.cacheSizeMB }
             if (cur < 0) cur = 0
             choice("最大缓存大小", cacheOptions.map { if (it >= 1024) "1.00G" else "${it}MB" }.toTypedArray(), cur) { which ->
                 Prefs.cacheSizeMB = cacheOptions[which]
-                PlayerSources.clearCache()
+                Toast.makeText(this, "缓存大小将在下次启动应用后生效", Toast.LENGTH_SHORT).show()
                 renderMedia()
             }
         }

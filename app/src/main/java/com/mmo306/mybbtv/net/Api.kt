@@ -345,7 +345,8 @@ object Api {
         return try {
             val r = api(
                 "https://api.bilibili.com", "/x/player/online/total",
-                mapOf("bvid" to bvid, "cid" to cid.toString())
+                mapOf("bvid" to bvid, "cid" to cid.toString()),
+                signed = true
             )
             if (r.int("code") != 0) "" else r.obj("data").str("total")
         } catch (_: Exception) {

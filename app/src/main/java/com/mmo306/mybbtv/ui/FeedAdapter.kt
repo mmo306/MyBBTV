@@ -99,6 +99,13 @@ class FeedAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_feed, parent, false)
         val vh = VH(v)
+        vh.tvTitle.outline(4f)
+        vh.tvMeta.outline(3f)
+        vh.tvLoadingTitle.outline(4f)
+        vh.tvLoadingMeta.outline(3f)
+        vh.tvSubtitle.outline(3.5f)
+        vh.tvTime.outline(3f)
+        vh.tvUpTitle.outline(3f)
         bindButton(vh.btnFollow, A_FOLLOW)
         bindButton(vh.btnLike, A_LIKE)
         bindButton(vh.btnDislike, A_DISLIKE)
@@ -208,6 +215,7 @@ class FeedAdapter(
         holder.tvLoadingTitle.text = item.title
         holder.tvLoadingMeta.text = meta.joinToString(" · ")
         holder.tvLoadingMeta.visibility = View.VISIBLE
+        holder.tvUpTag.text = if (Prefs.stripMode == 0) "推荐" else "投稿"
         with(holder) {
             btnLike.isSelected = liked.contains(bvid)
             btnDislike.isSelected = disliked.contains(bvid)

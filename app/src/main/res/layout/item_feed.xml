@@ -292,7 +292,7 @@
                     android:paddingTop="6dp"
                     android:paddingEnd="14dp"
                     android:paddingBottom="6dp"
-                    android:text="≡ 最新"
+                    android:text="推荐"
                     android:textColor="#FFFFFFFF"
                     android:textSize="13sp" />
 

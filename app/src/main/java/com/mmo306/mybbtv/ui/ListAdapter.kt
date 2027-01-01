@@ -36,6 +36,8 @@ class ListAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_list, parent, false)
         val vh = VH(v)
+        vh.title.outline(3f)
+        vh.meta.outline(2.5f)
         v.setOnFocusChangeListener { view, focused ->
             view.isSelected = focused
             val s = if (focused) 1.02f else 1f

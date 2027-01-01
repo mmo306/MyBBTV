@@ -82,31 +82,34 @@ object PlayerSources {
         val ctx = appCtx ?: return null
         return try {
             val size = Prefs.cacheSizeMB.toLong() * 1024L * 1024L
-            val key = size.toString()
             val cur = cache
-            if (cur != null && cacheKey == key) return cur
-            try {
-                cur?.release()
-            } catch (_: Exception) {
-            }
+            // 缓存实例在进程内只创建一次；改大小在下一次冷启动生效，避免释放正在被播放器使用的缓存导致崩溃
+            if (cur != null) return cur
             val dir = File(ctx.cacheDir, "media_cache")
             val c = SimpleCache(dir, LeastRecentlyUsedCacheEvictor(size), StandaloneDatabaseProvider(ctx))
             cache = c
-            cacheKey = key
+            cacheKey = size.toString()
             c
         } catch (_: Exception) {
             null
         }
     }
 
-    /** 清除视频缓存 */
+    /** 清除视频缓存（不释放缓存实例，避免播放中的播放器报 ERROR_CODE_FAILED_RUNTIME_CHECK） */
     fun clearCache() {
-        try {
-            cache?.release()
-        } catch (_: Exception) {
+        val c = cache
+        if (c != null) {
+            try {
+                for (k in c.keys.toList()) {
+                    try {
+                        c.removeResource(k)
+                    } catch (_: Exception) {
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            return
         }
-        cache = null
-        cacheKey = ""
         val ctx = appCtx
         if (ctx != null) {
             try {
