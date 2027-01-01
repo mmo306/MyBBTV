@@ -48,6 +48,7 @@ object Api {
             val c = cachedClient
             if (c != null && key == clientKey) return c
             val b = OkHttpClient.Builder()
+                .dns(Net.ipv4Dns)
                 .cookieJar(CookieStore)
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(12, TimeUnit.SECONDS)
@@ -70,6 +71,18 @@ object Api {
             clientKey = key
             return nc
         }
+
+    /** 空降助手等第三方服务专用客户端（不带 B站 Referer / Cookie） */
+    private val thirdPartyClient: OkHttpClient by lazy {
+        val b = OkHttpClient.Builder()
+            .dns(Net.ipv4Dns)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+        if (!Prefs.http2) b.protocols(listOf(Protocol.HTTP_1_1))
+        parseProxy()?.let { b.proxy(it) }
+        b.build()
+    }
 
     private fun parseProxy(): Proxy? {
         val s = Prefs.proxy
@@ -375,8 +388,11 @@ object Api {
         return try {
             val url = "https://bsb.prts.cc/api/skipSegments?videoID=" + enc(bvid) + "&cid=" + cid
             val arr = withContext(Dispatchers.IO) {
-                val req = Request.Builder().url(url).header("Accept", "application/json").build()
-                client.newCall(req).execute().use { resp ->
+                val req = Request.Builder().url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "MyBBTV/2.2")
+                    .build()
+                thirdPartyClient.newCall(req).execute().use { resp ->
                     val text = resp.body?.string() ?: ""
                     if (!resp.isSuccessful) return@use com.google.gson.JsonArray()
                     try {
@@ -420,8 +436,10 @@ object Api {
     suspend fun sponsorReady(): Boolean {
         return try {
             withContext(Dispatchers.IO) {
-                val req = Request.Builder().url("https://bsb.prts.cc/api/ready").build()
-                client.newCall(req).execute().use { resp -> resp.isSuccessful }
+                val req = Request.Builder().url("https://bsb.prts.cc/api/ready")
+                    .header("User-Agent", "MyBBTV/2.2")
+                    .build()
+                thirdPartyClient.newCall(req).execute().use { resp -> resp.isSuccessful }
             }
         } catch (_: Exception) {
             false
@@ -434,8 +452,10 @@ object Api {
         try {
             withContext(Dispatchers.IO) {
                 val body = okhttp3.FormBody.Builder().add("UUID", uuid).build()
-                val req = Request.Builder().url("https://bsb.prts.cc/api/viewedVideoSponsorTime").post(body).build()
-                client.newCall(req).execute().close()
+                val req = Request.Builder().url("https://bsb.prts.cc/api/viewedVideoSponsorTime")
+                    .header("User-Agent", "MyBBTV/2.2")
+                    .post(body).build()
+                thirdPartyClient.newCall(req).execute().close()
             }
         } catch (_: Exception) {
         }

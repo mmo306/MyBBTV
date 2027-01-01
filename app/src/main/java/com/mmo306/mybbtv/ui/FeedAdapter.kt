@@ -201,7 +201,7 @@ class FeedAdapter(
 
     fun bindInfo(holder: VH, item: VideoItem) {
         val bvid = item.bvid
-        holder.poster.load(coverUrl(item.cover, "@960w_540h_1c")) { crossfade(true) }
+        holder.poster.load(coverUrl(item.cover, "@640w_360h_1c")) { crossfade(false) }
         holder.tvTitle.text = item.title
         val meta = ArrayList<String>()
         meta.add("@" + item.ownerName.ifBlank { "UP主" })

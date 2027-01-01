@@ -63,6 +63,7 @@ object PlayerSources {
         val c = mediaClient
         if (c != null && key == mediaKey) return c
         val b = OkHttpClient.Builder()
+            .dns(com.mmo306.mybbtv.net.Net.ipv4Dns)
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)

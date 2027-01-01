@@ -32,6 +32,7 @@ object Updater {
 
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(com.mmo306.mybbtv.net.Net.ipv4Dns)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()

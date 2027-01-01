@@ -126,7 +126,7 @@ object Prefs {
 
     /** 启用 HTTP/2（默认关，老设备走 HTTP/1.1 更稳） */
     var http2: Boolean
-        get() = sp.getBoolean("http2", false)
+        get() = sp.getBoolean("http2", true)
         set(v) = sp.edit().putBoolean("http2", v).apply()
 
     /** 连接重试次数（0 禁用） */
