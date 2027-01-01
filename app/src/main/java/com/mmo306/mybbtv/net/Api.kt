@@ -576,22 +576,33 @@ object Api {
 
     /** 观看历史 */
     suspend fun history(): List<VideoItem> {
-        // 正确的观看历史接口：/x/web-interface/history/cursor 需要 max / view_at / business 参数
+        // 观看历史：/x/web-interface/history/cursor（参数与 PiliPlus 一致：type=all, ps, max, view_at）
         val r = api(
             "https://api.bilibili.com", "/x/web-interface/history/cursor",
             linkedMapOf(
+                "type" to "all",
+                "ps" to "20",
                 "max" to "0",
-                "view_at" to "0",
-                "business" to "archive",
-                "ps" to "30",
-                "type" to "archive"
-            ),
-            signed = true
+                "view_at" to "0"
+            )
         )
-        com.mmo306.mybbtv.AppLog.d("Api.history", "code=" + r.int("code") + " msg=" + r.str("message") + " list=" + r.obj("data").arr("list").size())
+        val list = r.obj("data").arr("list").objects()
+        try {
+            if (list.isNotEmpty()) {
+                val f = list[0]
+                com.mmo306.mybbtv.AppLog.d(
+                    "Api.history",
+                    "code=" + r.int("code") + " n=" + list.size + " keys=" + f.keySet() +
+                        " title=" + f.str("title") + " hasHistory=" + f.has("history")
+                )
+            } else {
+                com.mmo306.mybbtv.AppLog.d("Api.history", "code=" + r.int("code") + " empty msg=" + r.str("message"))
+            }
+        } catch (_: Exception) {
+        }
         if (r.int("code") != 0) return emptyList()
         val out = ArrayList<VideoItem>()
-        for (j in r.obj("data").arr("list").objects()) {
+        for (j in list) {
             val h = j.obj("history")
             var bvid = h.str("bvid")
             if (bvid.isEmpty()) bvid = j.str("bvid")
@@ -599,14 +610,13 @@ object Api {
             if (aid <= 0L) aid = j.long("aid")
             var cid = h.long("cid")
             if (cid <= 0L) cid = j.long("cid")
-            val title = j.str("title")
             if (bvid.isEmpty()) continue
             out.add(
                 VideoItem(
                     bvid = bvid,
                     aid = aid,
                     cid = cid,
-                    title = title,
+                    title = j.str("title"),
                     cover = fixCover(j.str("cover")),
                     durationSec = j.long("duration"),
                     ownerName = j.str("author_name").ifEmpty { j.str("author") },
@@ -615,6 +625,73 @@ object Api {
             )
         }
         return out
+    }
+
+    /** 稍后再看列表 */
+    suspend fun laterList(page: Int = 1): List<VideoItem> {
+        val params = linkedMapOf(
+            "pn" to page.toString(),
+            "ps" to "20",
+            "viewed" to "0",
+            "key" to "",
+            "asc" to "false",
+            "need_split" to "true",
+            "web_location" to "333.881"
+        )
+        val r = api("https://api.bilibili.com", "/x/v2/history/toview/web", params, signed = true)
+        val list = r.obj("data").arr("list").objects()
+        try {
+            com.mmo306.mybbtv.AppLog.d(
+                "Api.later",
+                "code=" + r.int("code") + " n=" + list.size + " msg=" + r.str("message") +
+                    (if (list.isNotEmpty()) " keys=" + list[0].keySet() else "")
+            )
+        } catch (_: Exception) {
+        }
+        if (r.int("code") != 0) return emptyList()
+        return list.mapNotNull { j ->
+            val bvid = j.str("bvid")
+            if (bvid.isEmpty()) return@mapNotNull null
+            val owner = j.obj("owner")
+            val stat = j.obj("stat")
+            VideoItem(
+                bvid = bvid,
+                aid = j.long("aid"),
+                cid = j.long("cid"),
+                title = j.str("title"),
+                cover = fixCover(j.str("pic").ifEmpty { j.str("cover") }),
+                durationSec = j.long("duration"),
+                ownerName = owner.str("name").ifEmpty { j.str("author") },
+                viewCount = stat.long("view").let { if (it > 0) it else j.long("videos") },
+                pubdate = j.long("add_at")
+            )
+        }
+    }
+
+    /** 加入稍后再看 */
+    suspend fun laterAdd(aid: Long, bvid: String): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/v2/history/toview/add",
+            mapOf("aid" to aid.toString(), "bvid" to bvid, "csrf" to csrf())
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "加入稍后再看失败" })
+        return true
+    }
+
+    /** 移出稍后再看 */
+    suspend fun laterDel(aid: Long): Boolean {
+        var r = postForm(
+            "https://api.bilibili.com", "/x/v2/history/toview/del",
+            mapOf("aid" to aid.toString(), "csrf" to csrf())
+        )
+        if (r.int("code") != 0) {
+            r = postForm(
+                "https://api.bilibili.com", "/x/v2/history/toview/v2/dels",
+                mapOf("resources" to aid.toString(), "csrf" to csrf())
+            )
+        }
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "移出稍后再看失败" })
+        return true
     }
 
     /** 收藏夹：默认收藏夹（第一个）id */

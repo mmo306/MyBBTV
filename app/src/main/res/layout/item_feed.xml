@@ -165,6 +165,13 @@
                     android:text="藏" />
 
                 <TextView
+                    android:id="@+id/btnLater"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="12dp"
+                    android:text="稍后"
+                    android:textSize="14sp" />
+
+                <TextView
                     android:id="@+id/btnDanmaku"
                     style="@style/CircleBtn"
                     android:layout_marginStart="12dp"

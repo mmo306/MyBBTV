@@ -24,6 +24,12 @@
             android:layout_marginStart="10dp"
             android:text="收藏" />
 
+        <TextView
+            android:id="@+id/btnLater"
+            style="@style/Pill"
+            android:layout_marginStart="10dp"
+            android:text="稍后播放" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"

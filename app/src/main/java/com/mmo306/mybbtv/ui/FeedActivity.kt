@@ -140,6 +140,7 @@ class FeedActivity : Activity() {
     private val preloading = HashSet<String>()
     private val folderIds = HashMap<String, Long>()
     private var favFolderIdCache = 0L
+    private var lastLaterSync = 0L
     private var playingBvid = ""
     private val upCache = HashMap<Long, List<VideoItem>>()
 
@@ -777,6 +778,7 @@ class FeedActivity : Activity() {
         handler.postDelayed({
             if (currentPos == pos) {
                 loadStrip(holder, item)
+                syncLaterState()
             }
         }, 2200)
         handler.postDelayed({
@@ -1212,6 +1214,24 @@ class FeedActivity : Activity() {
         adapter.bindInfo(h, items[pos])
     }
 
+    private fun syncLaterState() {
+        if (!Api.isLogin()) return
+        val now = System.currentTimeMillis()
+        if (now - lastLaterSync < 30_000L) return
+        lastLaterSync = now
+        scope.launch {
+            try {
+                val list = Api.laterList(1)
+                adapter.later.clear()
+                for (v in list) if (v.bvid.isNotEmpty()) adapter.later.add(v.bvid)
+                items.getOrNull(currentPos)?.let { refreshActive(it.bvid) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun syncAdapterState() {
         adapter.autoNextOn = Prefs.autoNext
         adapter.danmakuOn = Prefs.danmakuOn
@@ -1406,6 +1426,21 @@ class FeedActivity : Activity() {
                         } catch (e: Exception) {
                             showHint(e.message ?: "投币失败")
                         }
+                    }
+                }
+                FeedAdapter.A_LATER -> {
+                    val on = !adapter.later.contains(item.bvid)
+                    if (on) adapter.later.add(item.bvid) else adapter.later.remove(item.bvid)
+                    refreshActive(item.bvid)
+                    showHint(if (on) "已加入稍后再看" else "已移出稍后再看")
+                    try {
+                        if (on) Api.laterAdd(item.aid, item.bvid) else Api.laterDel(item.aid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (on) adapter.later.remove(item.bvid) else adapter.later.add(item.bvid)
+                        refreshActive(item.bvid)
+                        showHint(e.message ?: "操作失败")
                     }
                 }
                 FeedAdapter.A_FAV -> {

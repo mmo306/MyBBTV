@@ -27,6 +27,7 @@ class LibraryActivity : Activity() {
     private lateinit var listAdapter: ListAdapter
     private lateinit var btnHistory: TextView
     private lateinit var btnFav: TextView
+    private lateinit var btnLater: TextView
     private lateinit var tvStatus: TextView
     private val items = ArrayList<VideoItem>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -48,11 +49,17 @@ class LibraryActivity : Activity() {
         rvList = findViewById(R.id.rvList)
         btnHistory = findViewById(R.id.btnHistory)
         btnFav = findViewById(R.id.btnFav)
+        btnLater = findViewById(R.id.btnLater)
         tvStatus = findViewById(R.id.tvLibraryStatus)
 
         listAdapter = ListAdapter(items, true, { }, { pos ->
             if (pos in items.indices) {
-                FeedActivity.start(this, items, pos, if (mode == 0) "历史" else "收藏")
+                val t = when (mode) {
+                    0 -> "历史"
+                    1 -> "收藏"
+                    else -> "稍后播放"
+                }
+                FeedActivity.start(this, items, pos, t)
             }
         })
         rvList.layoutManager = LinearLayoutManager(this)
@@ -62,36 +69,47 @@ class LibraryActivity : Activity() {
 
         btnHistory.setOnClickListener { load(0) }
         btnFav.setOnClickListener { load(1) }
+        btnLater.setOnClickListener { load(2) }
         load(0)
     }
 
     private fun load(m: Int) {
         mode = m
-        btnHistory.setTextColor(if (m == 0) pink else Color.parseColor("#B3B8BF"))
-        btnFav.setTextColor(if (m == 1) pink else Color.parseColor("#B3B8BF"))
+        val dim = Color.parseColor("#B3B8BF")
+        btnHistory.setTextColor(if (m == 0) pink else dim)
+        btnFav.setTextColor(if (m == 1) pink else dim)
+        btnLater.setTextColor(if (m == 2) pink else dim)
         job?.cancel()
         items.clear()
         listAdapter.notifyDataSetChanged()
         tvStatus.text = "加载中…"
         job = scope.launch {
             try {
-                val list = if (m == 0) {
-                    Api.history()
-                } else {
-                    if (!Api.isLogin()) {
-                        tvStatus.text = "登录后可查看收藏"
-                        return@launch
+                if (m != 0 && !Api.isLogin()) {
+                    tvStatus.text = if (m == 1) "登录后可查看收藏" else "登录后可查看稍后再看"
+                    return@launch
+                }
+                val list = when (m) {
+                    0 -> Api.history()
+                    1 -> {
+                        val fid = Api.favFolderId()
+                        if (fid <= 0L) {
+                            tvStatus.text = "未找到收藏夹"
+                            return@launch
+                        }
+                        Api.favList(fid, 1)
                     }
-                    val fid = Api.favFolderId()
-                    if (fid <= 0L) {
-                        tvStatus.text = "未找到收藏夹"
-                        return@launch
-                    }
-                    Api.favList(fid, 1)
+                    else -> Api.laterList(1)
                 }
                 items.addAll(list)
                 listAdapter.notifyDataSetChanged()
-                tvStatus.text = if (items.isEmpty()) (if (m == 0) "还没有观看记录" else "收藏夹是空的") else ""
+                tvStatus.text = if (items.isEmpty()) {
+                    when (m) {
+                        0 -> "还没有观看记录"
+                        1 -> "收藏夹是空的"
+                        else -> "稍后再看列表是空的"
+                    }
+                } else ""
                 if (items.isNotEmpty()) {
                     rvList.postDelayed({
                         rvList.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
