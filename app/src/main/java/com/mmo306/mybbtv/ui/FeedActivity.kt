@@ -1486,10 +1486,11 @@ class FeedActivity : Activity() {
                 val it = items.getOrNull(currentPos) ?: return
                 val hasSeason = seasonEpisodes.size > 1 && seasonEpisodes.any { e -> e.bvid == it.bvid }
                 var m = currentStripMode(it)
-                m = if (hasSeason) (m + 1) % 3 else if (m == 1) 2 else 1
+                m = if (hasSeason && seasonEpisodes.isNotEmpty()) (m + 1) % 3 else if (m == 1) 2 else 1
+                if (m == 0 && seasonEpisodes.isEmpty()) m = 1
                 stripCycle = m
                 Prefs.stripMode = if (m == 2) 1 else 0
-                updateStripTag(h)
+                h.tvUpTag.text = when (m) { 0 -> "合集"; 1 -> "推荐"; else -> "投稿" }
                 when (m) {
                     0 -> showSeasonStrip(h, it.bvid)
                     1 -> fallbackRelated(h, it.bvid)
