@@ -49,6 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.math.abs
 
@@ -221,6 +222,11 @@ class FeedActivity : Activity() {
     }
 
     private val hintTask = Runnable { tvHint.visibility = View.GONE }
+    private val startPlayRunnable = Runnable {
+        val h = activeHolder()
+        val it = items.getOrNull(currentPos)
+        if (h != null && it != null && !isFinishing) playItem(h, it)
+    }
     private val hideOverlayTask = Runnable { hideOverlay() }
     private val longPressTask = Runnable {
         okLongFired = true
@@ -717,7 +723,9 @@ class FeedActivity : Activity() {
         holder.progressAlways.progress = 0
         syncAdapterState()
         adapter.bindInfo(holder, item)
-        playItem(holder, item)
+        // 快速连续切换时防抖，避免频繁重建解码器造成卡死
+        handler.removeCallbacks(startPlayRunnable)
+        handler.postDelayed(startPlayRunnable, 160)
         maybeLoadMore(pos)
     }
 
@@ -862,9 +870,21 @@ class FeedActivity : Activity() {
                 if (items.getOrNull(currentPos)?.bvid == item.bvid && item.cid != cid) {
                     items[currentPos] = item.copy(cid = cid)
                 }
-                player.setMediaSource(PlayerSources.build(data, Prefs.line == 1), true)
+                val d: PlayData = data
+                val source = try {
+                    withContext(Dispatchers.IO) { PlayerSources.build(d, Prefs.line == 1) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw IOException(e.message ?: "构建播放源失败")
+                }
+                try {
+                    player.stop()
+                } catch (_: Exception) {
+                }
+                player.setMediaSource(source, true)
                 val saved = Prefs.progressOf(item.bvid)
-                if (!forceDurl && saved > 5000L && (data.durationMs <= 0L || saved < data.durationMs - 5000L)) {
+                if (!forceDurl && saved > 5000L && (d.durationMs <= 0L || saved < d.durationMs - 5000L)) {
                     player.seekTo(saved)
                     showHint("已从上次进度继续 " + formatDuration(saved / 1000))
                 }
@@ -1791,6 +1811,7 @@ class FeedActivity : Activity() {
     }
 
     private fun refreshFeed() {
+        handler.removeCallbacks(startPlayRunnable)
         playJob?.cancel()
         items.clear()
         adapter.notifyDataSetChanged()
