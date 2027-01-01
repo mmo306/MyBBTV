@@ -140,6 +140,7 @@ class FeedActivity : Activity() {
     private val preloading = HashSet<String>()
     private val folderIds = HashMap<String, Long>()
     private var favFolderIdCache = 0L
+    private var playingBvid = ""
     private val upCache = HashMap<Long, List<VideoItem>>()
 
     private var loadingMore = false
@@ -645,7 +646,7 @@ class FeedActivity : Activity() {
     // ---------------- 页面切换 ----------------
 
     private fun handleEnded() {
-        val bvid = items.getOrNull(currentPos)?.bvid ?: ""
+        val bvid = playingBvid.ifEmpty { items.getOrNull(currentPos)?.bvid ?: "" }
         if (bvid.isNotEmpty()) Prefs.clearProgress(bvid)
         when (Prefs.playMode) {
             0 -> {
@@ -694,8 +695,8 @@ class FeedActivity : Activity() {
             return
         }
         if (attachedPos >= 0 && attachedPos != pos) {
-            // 保存旧视频进度
-            val oldBvid = items.getOrNull(attachedPos)?.bvid ?: ""
+            // 保存旧视频进度（以播放器实际在播的 bvid 为准，避免快速切换时存错视频）
+            val oldBvid = playingBvid.ifEmpty { items.getOrNull(attachedPos)?.bvid ?: "" }
             if (oldBvid.isNotEmpty() && player.currentPosition > 0) {
                 Prefs.saveProgress(oldBvid, player.currentPosition)
             }
@@ -803,7 +804,7 @@ class FeedActivity : Activity() {
 
     private fun saveProgressTick() {
         if (!player.isPlaying) return
-        val bvid = items.getOrNull(currentPos)?.bvid ?: return
+        val bvid = playingBvid
         if (bvid.isEmpty()) return
         val pos = player.currentPosition
         if (abs(pos - lastSavedPos) >= 2000L) {
@@ -884,10 +885,14 @@ class FeedActivity : Activity() {
                 } catch (e: Exception) {
                     throw IOException(e.message ?: "构建播放源失败")
                 }
+                if (playingBvid.isNotEmpty() && playingBvid != item.bvid && player.currentPosition > 0) {
+                    Prefs.saveProgress(playingBvid, player.currentPosition)
+                }
                 try {
                     player.stop()
                 } catch (_: Exception) {
                 }
+                playingBvid = item.bvid
                 player.setMediaSource(source, true)
                 val saved = Prefs.progressOf(item.bvid)
                 if (!forceDurl && saved > 5000L && (d.durationMs <= 0L || saved < d.durationMs - 5000L)) {
@@ -1831,6 +1836,8 @@ class FeedActivity : Activity() {
         overlayVisible = false
         readyPos = -1
         if (panelVisible) closePanel(false)
+        if (playingBvid.isNotEmpty() && player.currentPosition > 0) Prefs.saveProgress(playingBvid, player.currentPosition)
+        playingBvid = ""
         playCache.clear()
         player.stop()
         if (fromList) {
@@ -2015,7 +2022,7 @@ class FeedActivity : Activity() {
         super.onPause()
         wasPlaying = player.playWhenReady
         player.pause()
-        val bvid = items.getOrNull(currentPos)?.bvid ?: ""
+        val bvid = playingBvid.ifEmpty { items.getOrNull(currentPos)?.bvid ?: "" }
         if (bvid.isNotEmpty() && player.currentPosition > 0) Prefs.saveProgress(bvid, player.currentPosition)
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(longPressTask)
