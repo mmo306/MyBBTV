@@ -1,0 +1,20 @@
+package com.mmo306.mybbtv
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.mmo306.mybbtv.net.Api
+
+class App : Application(), ImageLoaderFactory {
+
+    override fun onCreate() {
+        super.onCreate()
+        Api.init(this)
+    }
+
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .okHttpClient { Api.client }
+            .crossfade(true)
+            .build()
+}

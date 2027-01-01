@@ -1,0 +1,122 @@
+package com.mmo306.mybbtv.player
+
+import com.google.gson.JsonObject
+import com.mmo306.mybbtv.net.arr
+import com.mmo306.mybbtv.net.int
+import com.mmo306.mybbtv.net.long
+import com.mmo306.mybbtv.net.obj
+import com.mmo306.mybbtv.net.objects
+import com.mmo306.mybbtv.net.str
+import java.io.IOException
+
+/** 把 B站 DASH 流数据拼成一份本地 MPD，交给 ExoPlayer 播放 */
+object MpdBuilder {
+
+    private val NORMAL_AUDIO_IDS = setOf(30216, 30232, 30280)
+
+    fun build(dash: JsonObject, desiredQn: Int, fallbackDurationSec: Long): String {
+        val videos = dash.arr("video").objects()
+        val audios = dash.arr("audio").objects()
+        if (videos.isEmpty()) throw IOException("无视频流")
+
+        val pool = videos.filter { it.int("id") == desiredQn }.ifEmpty { videos }
+        val bestId = pool.maxOf { it.int("id") }
+        val same = pool.filter { it.int("id") == bestId }
+        val v = same.firstOrNull { it.int("codecid") == 7 } ?: same.first()
+
+        val audioPool1 = audios.filter { it.int("id") in NORMAL_AUDIO_IDS }
+        val audioPool2 = if (audioPool1.isEmpty()) audios.filter { it.int("id") < 30250 } else audioPool1
+        val a = (if (audioPool2.isEmpty()) audios else audioPool2)
+            .maxByOrNull { it.long("bandwidth") } ?: throw IOException("无音频流")
+
+        val dur = dash.long("duration").let { if (it > 0) it else fallbackDurationSec }
+
+        val sb = StringBuilder()
+        sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
+        sb.append("<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"")
+            .append(" profiles=\"urn:mpeg:dash:profile:isoff-on-demand:2011\"")
+            .append(" type=\"static\"")
+            .append(" mediaPresentationDuration=\"PT").append(dur).append("S\"")
+            .append(" minBufferTime=\"PT1.5S\">\n")
+        sb.append("  <Period id=\"0\" start=\"PT0S\">\n")
+
+        // video
+        sb.append("    <AdaptationSet id=\"0\" contentType=\"video\" mimeType=\"video/mp4\"")
+            .append(" segmentAlignment=\"true\" startWithSAP=\"1\">\n")
+        sb.append("      <Representation id=\"v\"")
+            .append(" bandwidth=\"").append(v.long("bandwidth")).append("\"")
+            .append(" width=\"").append(v.int("width")).append("\"")
+            .append(" height=\"").append(v.int("height")).append("\"")
+            .append(" codecs=\"").append(esc(v.str("codecs"))).append("\"")
+        val fr = v.str("frameRate").ifEmpty { v.str("frame_rate") }
+        if (fr.isNotBlank()) sb.append(" frameRate=\"").append(esc(fr)).append("\"")
+        sb.append(">\n")
+        appendBaseUrls(sb, v)
+        appendSegmentBase(sb, v)
+        sb.append("      </Representation>\n")
+        sb.append("    </AdaptationSet>\n")
+
+        // audio
+        sb.append("    <AdaptationSet id=\"1\" contentType=\"audio\" mimeType=\"audio/mp4\"")
+            .append(" segmentAlignment=\"true\" startWithSAP=\"1\">\n")
+        sb.append("      <Representation id=\"a\"")
+            .append(" bandwidth=\"").append(a.long("bandwidth")).append("\"")
+            .append(" codecs=\"").append(esc(a.str("codecs").ifEmpty { "mp4a.40.2" })).append("\"")
+            .append(">\n")
+        appendBaseUrls(sb, a)
+        appendSegmentBase(sb, a)
+        sb.append("      </Representation>\n")
+        sb.append("    </AdaptationSet>\n")
+
+        sb.append("  </Period>\n</MPD>\n")
+        return sb.toString()
+    }
+
+    private fun appendBaseUrls(sb: StringBuilder, stream: JsonObject) {
+        val urls = ArrayList<String>()
+        val primary = stream.str("baseUrl").ifEmpty { stream.str("base_url") }
+        if (primary.isNotEmpty()) urls.add(primary)
+        val backups = if (stream.has("backupUrl")) stream.arr("backupUrl") else stream.arr("backup_url")
+        for (e in backups) {
+            if (e.isJsonPrimitive) {
+                val u = e.asString
+                if (u.isNotEmpty() && !urls.contains(u)) urls.add(u)
+            }
+        }
+        for (u in urls.take(3)) {
+            sb.append("        <BaseURL>").append(esc(u)).append("</BaseURL>\n")
+        }
+    }
+
+    private fun appendSegmentBase(sb: StringBuilder, stream: JsonObject) {
+        var init = ""
+        var index = ""
+        val sbObj = if (stream.has("SegmentBase")) stream.obj("SegmentBase") else stream.obj("segment_base")
+        if (sbObj.size() > 0) {
+            init = sbObj.str("Initialization").ifEmpty { sbObj.str("initialization") }
+            index = sbObj.str("indexRange").ifEmpty { sbObj.str("index_range") }
+        }
+        sb.append("        <SegmentBase")
+        if (index.isNotEmpty()) sb.append(" indexRange=\"").append(esc(index)).append("\"")
+        sb.append(">\n")
+        if (init.isNotEmpty()) {
+            sb.append("          <Initialization range=\"").append(esc(init)).append("\"/>\n")
+        }
+        sb.append("        </SegmentBase>\n")
+    }
+
+    private fun esc(s: String): String {
+        val out = StringBuilder(s.length + 16)
+        for (c in s) {
+            when (c) {
+                '&' -> out.append("&amp;")
+                '<' -> out.append("&lt;")
+                '>' -> out.append("&gt;")
+                '"' -> out.append("&quot;")
+                '\'' -> out.append("&apos;")
+                else -> out.append(c)
+            }
+        }
+        return out.toString()
+    }
+}
