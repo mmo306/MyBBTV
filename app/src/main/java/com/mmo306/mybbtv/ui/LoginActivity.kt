@@ -22,6 +22,10 @@ import kotlinx.coroutines.launch
 
 class LoginActivity : Activity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(ScreenScaler.wrap(newBase))
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var qrView: ImageView
     private lateinit var tvStatus: TextView

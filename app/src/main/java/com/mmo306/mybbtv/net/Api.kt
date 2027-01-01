@@ -51,6 +51,7 @@ object Api {
 
     fun isLogin(): Boolean = prefs.getBoolean("isLogin", false)
     fun loginName(): String = prefs.getString("uname", "") ?: ""
+    fun loginMid(): Long = prefs.getLong("mid", 0L)
 
     fun logout() {
         CookieStore.clear()
@@ -131,6 +132,7 @@ object Api {
         prefs.edit()
             .putBoolean("isLogin", login)
             .putString("uname", if (login) d.str("uname") else "")
+            .putLong("mid", if (login) d.long("mid") else 0L)
             .apply()
         return r
     }
@@ -275,6 +277,90 @@ object Api {
             durl = durl,
             durationMs = dur
         )
+    }
+
+    // ---------------- actions (需要登录) ----------------
+
+    fun csrf(): String = CookieStore.get("bili_jct") ?: ""
+
+    private suspend fun postForm(host: String, path: String, params: Map<String, String>): JsonObject = withContext(Dispatchers.IO) {
+        val body = okhttp3.FormBody.Builder().apply {
+            params.forEach { (k, v) -> add(k, v) }
+        }.build()
+        val req = Request.Builder().url("$host$path").post(body).build()
+        client.newCall(req).execute().use { resp ->
+            val text = resp.body?.string() ?: ""
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            try {
+                JsonParser.parseString(text).asJsonObject
+            } catch (e: Exception) {
+                throw IOException("接口返回异常")
+            }
+        }
+    }
+
+    suspend fun hasLike(aid: Long): Boolean {
+        val r = api("https://api.bilibili.com", "/x/web-interface/archive/has/like", mapOf("aid" to aid.toString()))
+        return r.int("code") == 0 && r.get("data")?.takeIf { it.isJsonPrimitive }?.asInt == 1
+    }
+
+    suspend fun coinCount(aid: Long): Int {
+        val r = api("https://api.bilibili.com", "/x/web-interface/archive/coins", mapOf("aid" to aid.toString(), "type" to "1"))
+        if (r.int("code") != 0) return 0
+        return r.obj("data").int("multiply")
+    }
+
+    /** 默认收藏夹 id 与是否已收藏 */
+    suspend fun favInfo(aid: Long): Pair<Long, Boolean> {
+        val r = api(
+            "https://api.bilibili.com", "/x/v3/fav/folder/created/list-all",
+            mapOf("up_mid" to loginMid().toString(), "rid" to aid.toString(), "type" to "2")
+        )
+        if (r.int("code") != 0) return Pair(0L, false)
+        val list = r.obj("data").arr("list").objects()
+        if (list.isEmpty()) return Pair(0L, false)
+        var folderId = list[0].long("id")
+        var faved = false
+        for (f in list) {
+            if (f.int("fav_state") == 1) {
+                faved = true
+                folderId = f.long("id")
+                break
+            }
+        }
+        return Pair(folderId, faved)
+    }
+
+    suspend fun like(aid: Long, on: Boolean): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/web-interface/archive/like",
+            mapOf("aid" to aid.toString(), "like" to (if (on) "1" else "2"), "csrf" to csrf())
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "点赞失败" })
+        return true
+    }
+
+    suspend fun coin(aid: Long): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/web-interface/coin/add",
+            mapOf("aid" to aid.toString(), "multiply" to "1", "select_like" to "0", "csrf" to csrf())
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "投币失败" })
+        return true
+    }
+
+    suspend fun fav(aid: Long, folderId: Long, on: Boolean): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/v3/fav/resource/batch-deal",
+            mapOf(
+                "resources" to "$aid:2",
+                "add_media_ids" to (if (on) folderId.toString() else ""),
+                "del_media_ids" to (if (on) "" else folderId.toString()),
+                "csrf" to csrf()
+            )
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "收藏失败" })
+        return true
     }
 
     // ---------------- login ----------------

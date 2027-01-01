@@ -21,6 +21,10 @@ import kotlinx.coroutines.launch
 
 class SearchActivity : Activity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(ScreenScaler.wrap(newBase))
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var adapter: VideoAdapter? = null
     private var page = 1

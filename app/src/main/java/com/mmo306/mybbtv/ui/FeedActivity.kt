@@ -11,17 +11,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
-import androidx.media3.common.MediaItem as M3MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.dash.DashMediaSource
-import androidx.media3.exoplayer.dash.DefaultDashChunkSource
-import androidx.media3.exoplayer.source.ConcatenatingMediaSource
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -33,13 +25,11 @@ import com.mmo306.mybbtv.model.PlayData
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
 import com.mmo306.mybbtv.net.arr
+import com.mmo306.mybbtv.net.int
 import com.mmo306.mybbtv.net.long
 import com.mmo306.mybbtv.net.obj
 import com.mmo306.mybbtv.net.objects
 import com.mmo306.mybbtv.net.str
-import com.mmo306.mybbtv.player.DanmakuView
-import com.mmo306.mybbtv.player.ManifestDataSource
-import com.mmo306.mybbtv.player.MpdBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +40,10 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 /**
- * 全屏竖向视频流：上下键切视频，确认键暂停，左右键快进/快退，菜单键打开更多。
- * 数据源为 B站 Web 端推荐流，播放地址走 wbi 签名的 playurl 接口。
+ * 全屏播放（云视听小电视式）：
+ * 控件层（标题、进度条、点赞等）默认隐藏，按任意键短暂显示；
+ * 菜单键唤起控件并把焦点移到「赞」，上下键在 赞/评/币/藏 间移动；
+ * 长按 OK 一键三连；上下键切换视频；返回键回到侧边列表。
  */
 class FeedActivity : Activity() {
 
@@ -97,6 +89,7 @@ class FeedActivity : Activity() {
     private var playJob: Job? = null
     private var dmJob: Job? = null
     private var detailJob: Job? = null
+    private var stateJob: Job? = null
     private var qnPref = 127
     private var danmakuOn = true
     private var dmCid = -1L
@@ -104,6 +97,9 @@ class FeedActivity : Activity() {
     private var usingDurl = false
     private var wasPlaying = false
     private var fromList = false
+    private var overlayVisible = false
+    private var okLongFired = false
+    private var wasLoggedIn = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -118,6 +114,17 @@ class FeedActivity : Activity() {
 
     private val hintTask = Runnable { tvHint.visibility = View.GONE }
 
+    private val hideOverlayTask = Runnable { hideOverlay() }
+
+    private val longPressTask = Runnable {
+        okLongFired = true
+        tripleAll()
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(ScreenScaler.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -129,6 +136,7 @@ class FeedActivity : Activity() {
         val sp = getSharedPreferences("app", MODE_PRIVATE)
         qnPref = sp.getInt("qn", 127)
         danmakuOn = sp.getBoolean("danmaku", true)
+        wasLoggedIn = Api.isLogin()
 
         player = ExoPlayer.Builder(this).build()
         player.addListener(object : Player.Listener {
@@ -143,9 +151,7 @@ class FeedActivity : Activity() {
                         h.tvLoading.visibility = View.VISIBLE
                         h.tvLoading.text = "缓冲中…"
                     }
-                    Player.STATE_ENDED -> {
-                        goNext(auto = true)
-                    }
+                    Player.STATE_ENDED -> goNext()
                 }
             }
 
@@ -164,7 +170,12 @@ class FeedActivity : Activity() {
             }
         })
 
-        adapter = FeedAdapter(items)
+        adapter = FeedAdapter(items, object : FeedAdapter.Listener {
+            override fun onAction(kind: Int, pos: Int) {
+                handleAction(kind, pos)
+            }
+        })
+
         lm = LinearLayoutManager(this)
         rv.layoutManager = lm
         rv.adapter = adapter
@@ -226,7 +237,6 @@ class FeedActivity : Activity() {
                     rv.scrollToPosition(0)
                     rv.post { onPageSettled(0) }
                 }
-                showHint("上下键 切换视频 · 确认键 暂停 · 左右键 快进 · 菜单键 更多", 4500)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -297,9 +307,12 @@ class FeedActivity : Activity() {
             (rv.findViewHolderForAdapterPosition(attachedPos) as? FeedAdapter.VH)?.let {
                 it.playerView.player = null
                 it.danmaku.clear()
+                it.overlay.visibility = View.GONE
             }
             player.pause()
         }
+        overlayVisible = false
+        handler.removeCallbacks(hideOverlayTask)
         attachedPos = pos
         currentPos = pos
         holder.danmaku.positionProvider = { player.currentPosition }
@@ -310,9 +323,10 @@ class FeedActivity : Activity() {
         playItem(item, holder)
         preload(pos + 1)
         maybeLoadMore(pos)
+        syncActionState(item)
     }
 
-    private fun goNext(auto: Boolean = false) {
+    private fun goNext() {
         val target = currentPos + 1
         if (target < items.size) {
             rv.smoothScrollToPosition(target)
@@ -393,12 +407,7 @@ class FeedActivity : Activity() {
                 if (items.getOrNull(currentPos)?.bvid == item.bvid && item.cid != cid) {
                     items[currentPos] = item.copy(cid = cid)
                 }
-                val source: MediaSource = if (data.dash != null) {
-                    buildDashSource(MpdBuilder.build(data.dash, data.qn, data.durationMs / 1000))
-                } else {
-                    if (data.durl.isEmpty()) throw IOException("无可用播放地址")
-                    buildProgressiveSource(data.durl)
-                }
+                val source = PlayerSources.build(data)
                 player.setMediaSource(source, true)
                 player.prepare()
                 player.playWhenReady = true
@@ -422,28 +431,6 @@ class FeedActivity : Activity() {
         val h = activeHolder() ?: return
         h.tvLoading.visibility = View.VISIBLE
         h.tvLoading.text = "播放失败：${error.errorCodeName}\n上下键切换其他视频"
-    }
-
-    private fun httpFactory(): DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
-        .setUserAgent(Api.UA)
-        .setDefaultRequestProperties(mapOf("Referer" to "https://www.bilibili.com/"))
-        .setConnectTimeoutMs(15000)
-        .setReadTimeoutMs(15000)
-        .setAllowCrossProtocolRedirects(true)
-
-    private fun buildDashSource(mpd: String): MediaSource {
-        val http = httpFactory()
-        val chunk = DefaultDashChunkSource.Factory(http)
-        val manifest = DataSource.Factory { ManifestDataSource(mpd.toByteArray(Charsets.UTF_8)) }
-        return DashMediaSource.Factory(chunk, manifest)
-            .createMediaSource(M3MediaItem.fromUri("mybbtv://manifest.mpd"))
-    }
-
-    private fun buildProgressiveSource(urls: List<String>): MediaSource {
-        val http = httpFactory()
-        val factory = ProgressiveMediaSource.Factory(http)
-        val sources = urls.map { factory.createMediaSource(M3MediaItem.fromUri(it)) }
-        return if (sources.size == 1) sources[0] else ConcatenatingMediaSource(*sources.toTypedArray())
     }
 
     // ---------------- 弹幕 / 详情 ----------------
@@ -497,7 +484,192 @@ class FeedActivity : Activity() {
         adapter.bindInfo(h, upd)
     }
 
-    // ---------------- 控制 ----------------
+    // ---------------- 互动（赞/评/币/藏） ----------------
+
+    private fun syncActionState(item: VideoItem) {
+        stateJob?.cancel()
+        if (!Api.isLogin() || item.aid <= 0L) return
+        val bvid = item.bvid
+        val aid = item.aid
+        stateJob = scope.launch {
+            try {
+                if (Api.hasLike(aid)) adapter.liked.add(bvid)
+                if (Api.coinCount(aid) > 0) adapter.coined.add(bvid)
+                val (fid, faved) = Api.favInfo(aid)
+                if (faved) adapter.faved.add(bvid)
+                if (fid > 0L) folderIds[bvid] = fid
+                refreshActive(bvid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private val folderIds = HashMap<String, Long>()
+
+    private fun refreshActive(bvid: String) {
+        val pos = items.indexOfFirst { it.bvid == bvid }
+        if (pos < 0) return
+        val h = rv.findViewHolderForAdapterPosition(pos) as? FeedAdapter.VH ?: return
+        adapter.bindInfo(h, items[pos])
+    }
+
+    private fun handleAction(kind: Int, pos: Int) {
+        val item = items.getOrNull(pos) ?: return
+        if (!Api.isLogin()) {
+            showHint("请先登录：按返回键回到列表，右上角可扫码登录")
+            return
+        }
+        if (item.aid <= 0L) {
+            showHint("视频信息加载中，请稍候")
+            return
+        }
+        scope.launch {
+            try {
+                when (kind) {
+                    FeedAdapter.ACTION_LIKE -> {
+                        val on = !adapter.liked.contains(item.bvid)
+                        Api.like(item.aid, on)
+                        if (on) {
+                            adapter.liked.add(item.bvid)
+                            bumpCount(pos, kind, +1)
+                        } else {
+                            adapter.liked.remove(item.bvid)
+                            bumpCount(pos, kind, -1)
+                        }
+                        showHint(if (on) "已点赞" else "已取消点赞")
+                    }
+                    FeedAdapter.ACTION_REPLY -> showHint("评论功能开发中，可在手机端查看")
+                    FeedAdapter.ACTION_COIN -> {
+                        if (adapter.coined.contains(item.bvid)) {
+                            showHint("已经投过币啦")
+                        } else {
+                            Api.coin(item.aid)
+                            adapter.coined.add(item.bvid)
+                            bumpCount(pos, kind, +1)
+                            showHint("已投币")
+                        }
+                    }
+                    FeedAdapter.ACTION_FAV -> {
+                        val on = !adapter.faved.contains(item.bvid)
+                        var fid = folderIds[item.bvid] ?: 0L
+                        if (fid <= 0L) {
+                            val info = Api.favInfo(item.aid)
+                            fid = info.first
+                            if (fid > 0L) folderIds[item.bvid] = fid
+                        }
+                        if (fid <= 0L) throw IOException("未找到默认收藏夹")
+                        Api.fav(item.aid, fid, on)
+                        if (on) {
+                            adapter.faved.add(item.bvid)
+                            bumpCount(pos, kind, +1)
+                            showHint("已收藏")
+                        } else {
+                            adapter.faved.remove(item.bvid)
+                            bumpCount(pos, kind, -1)
+                            showHint("已取消收藏")
+                        }
+                    }
+                }
+                refreshActive(item.bvid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showHint(e.message ?: "操作失败")
+            }
+        }
+    }
+
+    private fun bumpCount(pos: Int, kind: Int, delta: Int) {
+        val cur = items.getOrNull(pos) ?: return
+        val upd = when (kind) {
+            FeedAdapter.ACTION_LIKE -> cur.copy(likeCount = (cur.likeCount + delta).coerceAtLeast(0))
+            FeedAdapter.ACTION_COIN -> cur.copy(coinCount = (cur.coinCount + delta).coerceAtLeast(0))
+            FeedAdapter.ACTION_FAV -> cur.copy(favCount = (cur.favCount + delta).coerceAtLeast(0))
+            else -> cur
+        }
+        items[pos] = upd
+    }
+
+    private fun tripleAll() {
+        val item = items.getOrNull(currentPos) ?: return
+        if (!Api.isLogin()) {
+            showHint("登录后可长按 OK 一键三连")
+            return
+        }
+        if (item.aid <= 0L) return
+        scope.launch {
+            try {
+                val bvid = item.bvid
+                if (!adapter.liked.contains(bvid)) {
+                    Api.like(item.aid, true)
+                    adapter.liked.add(bvid)
+                    bumpCount(currentPos, FeedAdapter.ACTION_LIKE, +1)
+                }
+                if (!adapter.coined.contains(bvid)) {
+                    Api.coin(item.aid)
+                    adapter.coined.add(bvid)
+                    bumpCount(currentPos, FeedAdapter.ACTION_COIN, +1)
+                }
+                if (!adapter.faved.contains(bvid)) {
+                    var fid = folderIds[bvid] ?: 0L
+                    if (fid <= 0L) {
+                        fid = Api.favInfo(item.aid).first
+                        if (fid > 0L) folderIds[bvid] = fid
+                    }
+                    if (fid > 0L) {
+                        Api.fav(item.aid, fid, true)
+                        adapter.faved.add(bvid)
+                        bumpCount(currentPos, FeedAdapter.ACTION_FAV, +1)
+                    }
+                }
+                refreshActive(bvid)
+                showHint("已一键三连：赞 · 币 · 藏")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showHint(e.message ?: "三连失败")
+            }
+        }
+    }
+
+    // ---------------- 控件层显示/隐藏 ----------------
+
+    private fun isActionFocused(): Boolean {
+        val f = currentFocus ?: return false
+        val id = f.id
+        return id == R.id.btnLike || id == R.id.btnReply || id == R.id.btnCoin || id == R.id.btnFav
+    }
+
+    private fun showOverlay(focusAction: Boolean) {
+        val h = activeHolder() ?: return
+        h.overlay.visibility = View.VISIBLE
+        overlayVisible = true
+        if (focusAction) {
+            h.btnLike.requestFocus()
+            scheduleHideOverlay()
+        } else {
+            scheduleHideOverlay()
+        }
+    }
+
+    private fun hideOverlay() {
+        handler.removeCallbacks(hideOverlayTask)
+        val h = activeHolder()
+        if (h != null) {
+            h.overlay.visibility = View.GONE
+            if (isActionFocused()) currentFocus?.clearFocus()
+        }
+        overlayVisible = false
+    }
+
+    private fun scheduleHideOverlay() {
+        handler.removeCallbacks(hideOverlayTask)
+        if (overlayVisible) handler.postDelayed(hideOverlayTask, 4500)
+    }
+
+    // ---------------- 提示与菜单 ----------------
 
     private fun togglePlay() {
         if (player.isPlaying) {
@@ -558,7 +730,7 @@ class FeedActivity : Activity() {
                             if (!danmakuOn) h.danmaku.clear()
                         }
                         dmCid = -1L
-                        if (danmakuOn && h != null) loadDanmaku(h, curCidSafe(), curDurMs)
+                        if (danmakuOn && h != null) loadDanmaku(h, items.getOrNull(currentPos)?.cid ?: 0L, curDurMs)
                         showHint("弹幕已" + (if (danmakuOn) "开启" else "关闭"))
                     }
                     4 -> refreshFeed()
@@ -567,8 +739,6 @@ class FeedActivity : Activity() {
             }
             .show()
     }
-
-    private fun curCidSafe(): Long = items.getOrNull(currentPos)?.cid ?: 0L
 
     private fun showQnMenu() {
         val values = intArrayOf(127, 120, 80, 64, 32, 16)
@@ -599,6 +769,7 @@ class FeedActivity : Activity() {
         loadingMore = false
         attachedPos = -1
         currentPos = 0
+        overlayVisible = false
         playCache.clear()
         player.stop()
         loadFirst()
@@ -607,8 +778,55 @@ class FeedActivity : Activity() {
     // ---------------- 按键 ----------------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val k = event.keyCode
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_SPACE) {
+                handler.removeCallbacks(longPressTask)
+                if (!overlayVisible && !okLongFired) {
+                    togglePlay()
+                }
+                okLongFired = false
+                if (!overlayVisible) return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
+            if (overlayVisible) {
+                when (k) {
+                    KeyEvent.KEYCODE_BACK -> {
+                        hideOverlay()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MENU -> {
+                        hideOverlay()
+                        return true
+                    }
+                }
+                if (isActionFocused()) {
+                    scheduleHideOverlay()
+                    return super.dispatchKeyEvent(event)
+                }
+                when (k) {
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        goPrev()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        goNext()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        seekBy(-10000)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        seekBy(10000)
+                        return true
+                    }
+                }
+                return super.dispatchKeyEvent(event)
+            }
+            when (k) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     goNext()
                     return true
@@ -620,17 +838,25 @@ class FeedActivity : Activity() {
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER,
-                KeyEvent.KEYCODE_SPACE,
+                KeyEvent.KEYCODE_SPACE -> {
+                    if (event.repeatCount == 0) {
+                        okLongFired = false
+                        handler.postDelayed(longPressTask, 550)
+                    }
+                    return true
+                }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                     togglePlay()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                     seekBy(-10000)
+                    showOverlay(false)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     seekBy(10000)
+                    showOverlay(false)
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
@@ -642,7 +868,7 @@ class FeedActivity : Activity() {
                     return true
                 }
                 KeyEvent.KEYCODE_MENU -> {
-                    showMenu()
+                    showOverlay(true)
                     return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
@@ -661,12 +887,17 @@ class FeedActivity : Activity() {
         wasPlaying = player.playWhenReady
         player.pause()
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(longPressTask)
     }
 
     override fun onResume() {
         super.onResume()
         handler.post(ticker)
         if (wasPlaying) player.play()
+        if (wasLoggedIn != Api.isLogin()) {
+            wasLoggedIn = Api.isLogin()
+            items.getOrNull(currentPos)?.let { syncActionState(it) }
+        }
     }
 
     override fun onDestroy() {
