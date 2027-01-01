@@ -5,8 +5,11 @@
 ![GitHub repo size](https://img.shields.io/github/repo-size/mmo306/MyBBTV)
 ![GitHub Repo stars](https://img.shields.io/github/stars/mmo306/MyBBTV)
 ![GitHub all releases](https://img.shields.io/github/downloads/mmo306/MyBBTV/total)
+![GitHub release (latest by date)](https://img.shields.io/github/v/release/mmo306/MyBBTV)
+![License](https://img.shields.io/github/license/mmo306/MyBBTV)
 
 <p>使用 Kotlin + Media3 开发的 BiliBili 第三方 Android TV 客户端</p>
+<p>官网 / 介绍页：<a href="https://mmo306.github.io/MyBBTV/">mmo306.github.io/MyBBTV</a></p>
 
 <img src="assets/screenshots/promo_main.png" width="96%" alt="home" />
 <img src="assets/screenshots/promo_features.png" width="96%" alt="features" />
@@ -43,6 +46,19 @@
 可以从 [Releases](https://github.com/mmo306/MyBBTV/releases) 下载，或克隆仓库拉取代码后在本地编译。
 
 <br/>
+
+## 关键词 / Keywords
+
+MyBB TV、MyBBTV、B站第三方客户端、B站 TV 版、云视听小电视、云视听小电视替代、哔哩哔哩电视版、电视看 B站、B站电视客户端、Android TV、电视盒子、弹幕、字幕、空降助手、SponsorBlock、合集、稍后再看、观看历史、收藏夹、搜索番剧、投币、一键三连、1080P、4K、APK 下载、开源免费。
+Bilibili third-party Android TV client, bilibili TV app, danmaku, SponsorBlock, Android TV box, open source.
+
+## 常见问题 FAQ
+
+- **是官方的吗？** 不是，个人开源的 B站第三方客户端，与 B站 / 云视听小电视官方无关。
+- **支持 4K / 1080P 吗？** 支持清晰度上限设置（4K / 1080P / 720P / 480P / 360P），实际画质受账号与会员状态限制。
+- **电视装哪个包？** arm64-v8a（64 位）、armeabi-v7a（32 位），不确定时装 universal 集合版。
+- **支持弹幕字幕吗？** 支持弹幕（区域/字号/彩色/不透明度/屏蔽词）与 CC 字幕。
+- **支持历史/收藏/稍后再看吗？** 支持并本地缓存增量刷新；观看历史会同步上报 B站账号。
 
 ## 声明
 

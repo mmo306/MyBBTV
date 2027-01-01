@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyBB TV（MyBBTV）— B站第三方 Android TV 电视客户端｜云视听小电视替代 · 弹幕 · 空降助手 · 4K/1080P</title>
+<meta name="description" content="MyBB TV（MyBBTV）是开源的 Bilibili 第三方 Android TV 客户端，仿云视听小电视界面：透明首页列表、全屏竖屏视频流、弹幕字幕、空降助手（SponsorBlock）、合集横条、稍后再看、历史进度、收藏夹、搜索番剧影视、投币三连、记忆播放进度，支持 Android TV / 电视盒子 / 手机 / 平板，提供 32 位、64 位、universal APK 下载。Bilibili third-party Android TV client.">
+<meta name="keywords" content="MyBB TV,MyBBTV,B站第三方客户端,B站TV版,云视听小电视,云视听小电视替代,Bilibili TV,Android TV,B站电视客户端,电视看B站,哔哩哔哩电视版,弹幕,空降助手,SponsorBlock,合集,稍后再看,历史记录,收藏夹,搜索番剧,投币,一键三连,4K,1080P,APK下载,开源,Bilibili third-party client,android-tv,bilibili-tv,kotlin,exoplayer,media3">
+<meta property="og:title" content="MyBB TV — B站第三方 Android TV 客户端">
+<meta property="og:description" content="仿云视听小电视的 B站第三方电视客户端：弹幕/字幕/空降助手/合集/稍后再看/历史/搜索番剧，支持 Android TV 与手机，32/64 位 APK 免费下载。">
+<meta property="og:image" content="assets/promo_main.png">
+<meta property="og:url" content="https://mmo306.github.io/MyBBTV/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MyBB TV — B站第三方 Android TV 客户端">
+<meta name="twitter:description" content="仿云视听小电视的 B站第三方电视客户端，开源免费，支持弹幕、字幕、空降助手、合集、历史、稍后再看。">
+<meta name="twitter:image" content="assets/promo_main.png">
+<link rel="canonical" href="https://mmo306.github.io/MyBBTV/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%23FB7299'/%3E%3Cpath d='M44 36L76 54 44 72Z' fill='%23fff'/%3E%3C/svg%3E">
+<script type="application/ld+json">
+{
+  "@context":"https://schema.org",
+  "@type":"SoftwareApplication",
+  "name":"MyBB TV",
+  "alternateName":["MyBBTV","MyBB TV B站电视客户端"],
+  "operatingSystem":"Android 6.0+ (Android TV / 电视盒子 / 手机 / 平板)",
+  "applicationCategory":"MultimediaApplication",
+  "offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},
+  "downloadUrl":"https://github.com/mmo306/MyBBTV/releases",
+  "softwareVersion":"2.6.0",
+  "inLanguage":["zh-CN","en"],
+  "description":"B站第三方 Android TV 客户端，仿云视听小电视界面，支持弹幕、字幕、空降助手、合集、稍后再看、历史、收藏夹、搜索番剧、投币三连。",
+  "screenshot":["https://mmo306.github.io/MyBBTV/assets/promo_main.png","https://mmo306.github.io/MyBBTV/assets/promo_features.png"],
+  "sameAs":["https://github.com/mmo306/MyBBTV"]
+}
+</script>
+<style>
+:root{--bg:#14110F;--surface:#1F1A17;--text:#F2EDE8;--dim:#A9A29B;--pink:#FB7299}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;line-height:1.7}
+a{color:var(--pink)}.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header{padding:48px 0 24px;text-align:center}h1{font-size:46px;margin:0 0 8px}h1 span{color:var(--pink)}
+.sub{color:var(--pink);font-size:20px;margin:0 0 6px}.dim{color:var(--dim);font-size:15px}
+.hero{width:100%;border-radius:18px;border:2px solid var(--pink);margin:20px 0}
+.btn{display:inline-block;background:var(--pink);color:#fff;padding:12px 26px;border-radius:24px;text-decoration:none;font-weight:600;margin:8px 6px}
+.btn.ghost{background:#2A2420;border:1px solid var(--pink)}
+section{padding:26px 0;border-top:1px solid #2A2420}h2{font-size:26px;margin:0 0 12px}
+ul{padding-left:20px}li{margin:4px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.card{background:var(--surface);border-radius:14px;padding:16px 18px}.card h3{margin:0 0 6px;font-size:17px;color:var(--pink)}.card p{margin:0;color:var(--dim);font-size:14px}
+footer{padding:28px 0 46px;color:var(--dim);font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>MyBB <span>TV</span></h1>
+  <p class="sub">B站第三方 Android TV 客户端 · 仿云视听小电视</p>
+  <p class="dim">MyBBTV — Bilibili third-party Android TV client · 开源免费</p>
+  <img class="hero" src="assets/promo_main.png" alt="MyBB TV B站第三方电视客户端界面截图：透明首页列表、全屏播放、投币三连按钮">
+  <p>
+    <a class="btn" href="https://github.com/mmo306/MyBBTV/releases/latest">下载 APK（GitHub Releases）</a>
+    <a class="btn ghost" href="https://github.com/mmo306/MyBBTV">GitHub 源码仓库</a>
+  </p>
+</header>
+
+<section>
+  <h2>MyBB TV 是什么？</h2>
+  <p>MyBB TV（MyBBTV）是一款开源的 B站（bilibili / 哔哩哔哩）第三方 Android TV 客户端，界面参考云视听小电视：透明覆盖式首页视频列表、全屏视频流、弹幕与字幕、空降助手（BilibiliSponsorBlock）、合集分集横条、稍后再看、历史播放进度、收藏夹、搜索番剧影视、投币与一键三连。适合电视、电视盒子（TV Box）、投影仪、手机与平板安装使用，提供 32 位（armeabi-v7a）、64 位（arm64-v8a）与 universal APK。</p>
+  <p>使用 Kotlin 与 Media3 ExoPlayer 开发，支持 Android 6.0 及以上；本应用为个人自用第三方客户端，与 B站官方无关，不提供任何破解内容，下载后 24 小时内请删除。</p>
+</section>
+
+<section>
+  <h2>主要功能 / Features</h2>
+  <div class="grid">
+    <div class="card"><h3>透明首页列表</h3><p>半透明圆角卡片覆盖在播放画面上，分区条全宽：推荐 / 热门 / 动画 / 游戏 / 音乐 / 舞蹈 / 知识 / 科技 / 生活 / 美食 / 动物圈 / 鬼畜 / 时尚 / 娱乐 / 影视 / 资讯。</p></div>
+    <div class="card"><h3>全屏播放与控件</h3><p>单一共享播放器、上下切换视频、进度条记忆续播、长按左右键匀速快进快退、字幕、弹幕（区域占比 / 字号 / 彩色 / 不透明度 / 屏蔽词）。</p></div>
+    <div class="card"><h3>互动</h3><p>关注/取关、点赞、踩、投币（1 或 2 个、长按直投 1 个）、收藏（长按选收藏夹）、稍后再看、长按点赞一键三连。</p></div>
+    <div class="card"><h3>合集与相关推荐</h3><p>合集视频自动显示合集分集横条；横条可在合集 / 相关推荐 / UP 主投稿之间切换并记忆。</p></div>
+    <div class="card"><h3>历史 / 收藏 / 稍后播放</h3><p>观看历史自动上报并显示观看进度，可单条删除；完整读取全部收藏夹；稍后再看列表与本地缓存增量刷新。</p></div>
+    <div class="card"><h3>搜索</h3><p>屏幕键盘 + 猜你想搜 + 综合（含番剧/影视）/ 影视 / 视频，支持默认排序、新发布、播放多。</p></div>
+    <div class="card"><h3>空降助手</h3><p>BilibiliSponsorBlock：自动跳过赞助广告、片头片尾、三连提醒等片段，可设置分类策略、最短时长与统计。</p></div>
+    <div class="card"><h3>设置与更新</h3><p>推荐流来源、硬解、免登录 1080P、CDN、画质、解码格式、缓冲、缓存（100MB 默认，启动自动清缓存可开关）、HTTP/2、代理、应用内检查更新。</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>界面预览</h2>
+  <img class="hero" src="assets/promo_features.png" alt="MyBB TV 功能一览：透明首页列表、全屏控件、合集横条、历史播放列表">
+</section>
+
+<section>
+  <h2>下载与安装 / Download</h2>
+  <ul>
+    <li>下载地址：<a href="https://github.com/mmo306/MyBBTV/releases">GitHub Releases</a>（arm64-v8a / armeabi-v7a / universal 三个 APK）</li>
+    <li>电视安装：将 APK 拷入 U 盘或使用 adb 安装：<code>adb install MyBBTV_android_2.6.0_universal.apk</code></li>
+    <li>应用名：<strong>MyBB TV</strong>；版本：v2.6.0；最低系统：Android 6.0；包名：com.mmo306.mybbtv</li>
+  </ul>
+</section>
+
+<section>
+  <h2>常见问题 FAQ</h2>
+  <div class="grid">
+    <div class="card"><h3>是官方的 B站客户端吗？</h3><p>不是。MyBB TV 是个人开源第三方客户端，与 B站、云视听小电视官方无关，仅供学习与测试。</p></div>
+    <div class="card"><h3>支持 4K / 1080P 吗？</h3><p>支持清晰度上限设置（4K / 1080P / 720P / 480P / 360P），实际画质受账号与会员状态限制。</p></div>
+    <div class="card"><h3>为什么电视上要装 32 位或 64 位 APK？</h3><p>根据电视/盒子的 CPU 架构选择 arm64-v8a（64 位）或 armeabi-v7a（32 位），不确定时安装 universal 集合版。</p></div>
+    <div class="card"><h3>支持弹幕和字幕吗？</h3><p>支持 B站弹幕与 CC 字幕，可调节弹幕显示区域、字号、彩色、不透明度与屏蔽词。</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>English</h2>
+  <p><strong>MyBB TV (MyBBTV)</strong> is an open-source third-party <strong>Bilibili Android TV client</strong> with a Cloud TV (云视听小电视) style UI: transparent home overlay list, full-screen video feed, danmaku &amp; subtitles, SponsorBlock (空降助手), collection/season strip, watch later, watch history with progress, favorite folders, anime/PGC search, coin &amp; triple action, resume playback. Built with Kotlin + Media3 ExoPlayer; supports Android TV, TV boxes, phones and tablets. APKs for 32-bit, 64-bit and universal are available on the GitHub Releases page.</p>
+  <p><strong>Keywords:</strong> Bilibili TV, bilibili android tv, third-party bilibili client, 云视听小电视, 云视听小电视替代, B站电视版, 哔哩哔哩电视客户端, 电视看B站, 弹幕播放器, SponsorBlock, 空降助手, MyBBTV APK.</p>
+</section>
+
+<footer>
+  <p>MyBB TV · <a href="https://github.com/mmo306/MyBBTV">github.com/mmo306/MyBBTV</a> · 接口调用方式参考并致谢 <a href="https://github.com/bggRGjQaUbCoE/PiliPlus">PiliPlus</a></p>
+  <p>声明：本项目是个人为了兴趣而开发，仅用于学习和测试，请于下载后24小时内删除。所用 API 皆从官方网站收集，不提供任何破解内容。</p>
+</footer>
+</div>
+</body>
+</html>
