@@ -93,7 +93,11 @@ object MpdBuilder {
             if (primary.isNotEmpty()) urls.add(primary)
             urls.addAll(backups)
         }
-        for (u in urls.take(3)) {
+        // 优先使用常规 CDN（upos 等），把 mcdn / PCDN 节点排到最后，避免电视端连慢节点
+        val sorted = urls.sortedBy { u ->
+            if (u.contains("mcdn") || u.contains(":8082") || u.contains("pcdn")) 1 else 0
+        }
+        for (u in sorted.take(3)) {
             sb.append("        <BaseURL>").append(esc(u)).append("</BaseURL>\n")
         }
     }

@@ -1129,7 +1129,7 @@ class FeedActivity : Activity() {
     }
 
     private fun panelDialog(title: String, labels: Array<String>, checked: Int = -1, onPick: (Int) -> Unit): AlertDialog {
-        val b = AlertDialog.Builder(this).setTitle(title)
+        val b = AlertDialog.Builder(this, R.style.AppDialog).setTitle(title)
         if (checked >= 0) {
             b.setSingleChoiceItems(labels, checked) { d, w ->
                 d.dismiss()
@@ -1232,7 +1232,7 @@ class FeedActivity : Activity() {
             }
             if (pages.size > 1) {
                 val labels = pages.map { p -> "P" + p.int("page") + "  " + p.str("part") }.toTypedArray()
-                AlertDialog.Builder(this@FeedActivity)
+                AlertDialog.Builder(this@FeedActivity, R.style.AppDialog)
                     .setTitle("选集")
                     .setItems(labels) { _, which ->
                         val cid = pages[which].long("cid")
@@ -1251,7 +1251,7 @@ class FeedActivity : Activity() {
     private fun showFeedListDialog() {
         if (items.isEmpty()) return
         val labels = items.mapIndexed { i, it -> (i + 1).toString() + ". " + it.title }.toTypedArray()
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("选集（当前列表）")
             .setItems(labels) { _, which ->
                 if (which != currentPos) rv.smoothScrollToPosition(which)

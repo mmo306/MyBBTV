@@ -22,8 +22,8 @@ object PlayerSources {
     fun httpFactory(): DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
         .setUserAgent(Api.UA)
         .setDefaultRequestProperties(mapOf("Referer" to "https://www.bilibili.com/"))
-        .setConnectTimeoutMs(15000)
-        .setReadTimeoutMs(15000)
+        .setConnectTimeoutMs(8000)
+        .setReadTimeoutMs(12000)
         .setAllowCrossProtocolRedirects(true)
 
     private fun dashSource(mpd: String): MediaSource {

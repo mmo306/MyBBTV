@@ -437,7 +437,7 @@ class HomeActivity : Activity() {
             "刷新列表",
             "退出应用"
         )
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("更多")
             .setItems(opts) { _, which ->
                 when (which) {

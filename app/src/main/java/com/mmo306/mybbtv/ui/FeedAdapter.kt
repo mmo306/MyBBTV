@@ -65,6 +65,9 @@ class FeedAdapter(
         val playerView: PlayerView = view.findViewById(R.id.playerView)
         val danmaku: DanmakuView = view.findViewById(R.id.danmakuView)
         val tvSubtitle: TextView = view.findViewById(R.id.tvSubtitle)
+        val loadingInfo: View = view.findViewById(R.id.loadingInfo)
+        val tvLoadingTitle: TextView = view.findViewById(R.id.tvLoadingTitle)
+        val tvLoadingMeta: TextView = view.findViewById(R.id.tvLoadingMeta)
         val overlay: View = view.findViewById(R.id.overlay)
         val tvTitle: TextView = view.findViewById(R.id.tvTitle)
         val tvMeta: TextView = view.findViewById(R.id.tvMeta)
@@ -154,6 +157,7 @@ class FeedAdapter(
         holder.overlay.visibility = View.GONE
         holder.tvSubtitle.visibility = View.GONE
         holder.tvSubtitle.text = ""
+        holder.loadingInfo.visibility = View.GONE
         holder.seekBar.progress = 0
         holder.progressAlways.progress = 0
         holder.progressAlways.visibility = if (Prefs.alwaysProgress) View.VISIBLE else View.GONE
@@ -185,6 +189,9 @@ class FeedAdapter(
         if (item.viewCount > 0) meta.add(formatCount(item.viewCount) + "播放")
         if (item.danmakuCount > 0) meta.add(formatCount(item.danmakuCount) + "弹幕")
         holder.tvMeta.text = meta.joinToString(" · ")
+        holder.tvLoadingTitle.text = item.title
+        holder.tvLoadingMeta.text = meta.joinToString(" · ")
+        holder.tvLoadingMeta.visibility = View.VISIBLE
         with(holder) {
             btnLike.isSelected = liked.contains(bvid)
             btnDislike.isSelected = disliked.contains(bvid)

@@ -30,9 +30,11 @@ object Api {
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cookieJar(CookieStore)
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
                     .header("User-Agent", UA)

@@ -93,7 +93,7 @@ class SettingsActivity : Activity() {
     private fun onOff(b: Boolean) = if (b) "开" else "关"
 
     private fun choice(title: String, labels: Array<String>, checked: Int, onPick: (Int) -> Unit) {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle(title)
             .setSingleChoiceItems(labels, checked) { d, which ->
                 d.dismiss()
@@ -119,7 +119,7 @@ class SettingsActivity : Activity() {
             if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录，按 OK 扫码登录"
         ) {
             if (Api.isLogin()) {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.AppDialog)
                     .setTitle("退出登录")
                     .setMessage("确定退出当前登录账号？")
                     .setPositiveButton("退出") { _, _ -> Api.logout(); renderMain() }
@@ -257,7 +257,7 @@ class SettingsActivity : Activity() {
             val wrap = FrameLayout(this)
             wrap.setPadding(dp(24), dp(8), dp(24), 0)
             wrap.addView(edit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            AlertDialog.Builder(this)
+            AlertDialog.Builder(this, R.style.AppDialog)
                 .setTitle("弹幕屏蔽词")
                 .setView(wrap)
                 .setPositiveButton("保存") { _, _ ->
@@ -303,7 +303,7 @@ class SettingsActivity : Activity() {
         addRow("关于与致谢", "版本 2.0.0 · 接口逻辑参考 PiliPlus") { showAbout() }
         addRow("退出登录", if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录") {
             if (Api.isLogin()) {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.AppDialog)
                     .setTitle("退出登录")
                     .setMessage("确定退出当前登录账号？")
                     .setPositiveButton("退出") { _, _ -> Api.logout(); renderOther() }
@@ -314,7 +314,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun showAbout() {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("关于 MyBBTV")
             .setMessage(
                 "版本：2.0.0\n\n" +

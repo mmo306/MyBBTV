@@ -57,7 +57,7 @@ class MineActivity : Activity() {
 
         btnAccount.setOnClickListener {
             if (Api.isLogin()) {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.AppDialog)
                     .setTitle("退出登录")
                     .setMessage("确定退出当前登录账号？")
                     .setPositiveButton("退出") { _, _ -> Api.logout(); render() }
@@ -94,7 +94,7 @@ class MineActivity : Activity() {
             Func("史", "历史 / 收藏") { startActivity(Intent(this, LibraryActivity::class.java)) },
             Func("i", "关于我们") { showAbout() },
             if (logged) Func("退", "退出登录") {
-                AlertDialog.Builder(this)
+                AlertDialog.Builder(this, R.style.AppDialog)
                     .setTitle("退出登录")
                     .setMessage("确定退出当前登录账号？")
                     .setPositiveButton("退出") { _, _ -> Api.logout(); render() }
@@ -108,7 +108,7 @@ class MineActivity : Activity() {
     }
 
     private fun showAbout() {
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("关于 MyBBTV")
             .setMessage(
                 "版本：2.0.0\n\n" +
