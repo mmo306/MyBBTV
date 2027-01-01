@@ -8,6 +8,9 @@
 
 <p>使用 Kotlin + Media3 开发的 BiliBili 第三方 Android TV 客户端</p>
 
+<img src="assets/screenshots/promo_main.png" width="96%" alt="home" />
+<img src="assets/screenshots/promo_features.png" width="96%" alt="features" />
+
 </div>
 
 <br/>
