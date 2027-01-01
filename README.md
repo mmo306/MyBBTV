@@ -156,3 +156,10 @@
 ## 2.2.1 更新
 
 - 修复记忆播放进度失效：进度改为按播放器实际在播的 bvid 保存（快速切换/连续切换时不会把上一部的位置写到新视频名下，也不再丢失原视频进度）；起播/切换/暂停/退出/刷新前都会保存
+
+## 2.2.2 更新
+
+- 修复「历史」接口：改用正确的观看历史参数（max/view_at/business/archive + wbi 签名），解析 history.cid/oid/page，不再显示稍后再看
+- 主页列表封面、相关推荐封面、搜索结果封面统一 12dp 圆角（Coil RoundedCornersTransformation + 背景圆角裁切）
+- 应用图标改为自适应圆角图标（Android 8+ 圆角/圆形遮罩，旧系统保留兼容图标）
+- 新增应用内文件日志（files/log/mybbtv.log）便于排查播放问题；播放源排序优先官方 CDN，避开 mountaintoys 等 PCDN 节点

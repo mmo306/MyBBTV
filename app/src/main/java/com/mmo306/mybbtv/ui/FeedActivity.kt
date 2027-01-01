@@ -366,6 +366,20 @@ class FeedActivity : Activity() {
             }
         }, 2500)
 
+        val dbgBvid = intent.getStringExtra("bvid")
+        if (!dbgBvid.isNullOrEmpty()) {
+            fromList = true
+            listPanel.visibility = View.GONE
+            listVisible = false
+            items.add(VideoItem(bvid = dbgBvid, title = "调试播放", cid = intent.getLongExtra("cid", 0L)))
+            adapter.notifyDataSetChanged()
+            listAdapter.notifyDataSetChanged()
+            rv.post {
+                rv.scrollToPosition(0)
+                rv.post { onPageSettled(0) }
+            }
+            return
+        }
         val extra = intent.getStringExtra(EXTRA_ITEMS)
         if (extra != null) {
             fromList = true
@@ -840,6 +854,7 @@ class FeedActivity : Activity() {
     }
 
     private fun playItem(holder: FeedAdapter.VH, item: VideoItem, forceDurl: Boolean = false) {
+        com.mmo306.mybbtv.AppLog.d("Feed", "playItem bvid=" + item.bvid + " cid=" + item.cid + " durl=" + forceDurl + " qn=" + Prefs.qn + " line=" + Prefs.line)
         playError = false
         playJob?.cancel()
         dmJob?.cancel()
@@ -905,6 +920,7 @@ class FeedActivity : Activity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                com.mmo306.mybbtv.AppLog.e("Feed", "playItem failed bvid=" + item.bvid + " durl=" + forceDurl, e)
                 if (!forceDurl) {
                     playItem(holder, item, true)
                 } else {
@@ -916,6 +932,7 @@ class FeedActivity : Activity() {
     }
 
     private fun showPlayerError(error: PlaybackException) {
+        com.mmo306.mybbtv.AppLog.e("Feed", "onPlayerError code=" + error.errorCode + " name=" + error.errorCodeName + " msg=" + error.message, error)
         playError = true
         val h = activeHolder() ?: return
         h.tvLoadingBox.visibility = View.VISIBLE

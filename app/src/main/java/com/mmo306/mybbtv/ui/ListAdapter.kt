@@ -8,6 +8,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import coil.transform.RoundedCornersTransformation
 import com.mmo306.mybbtv.R
 import com.mmo306.mybbtv.coverUrl
 import com.mmo306.mybbtv.formatCount
@@ -52,7 +53,11 @@ class ListAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
-        holder.cover.load(coverUrl(item.cover, "@320w_180h_1c")) { crossfade(false) }
+        val r = 12f * holder.view.resources.displayMetrics.density
+        holder.cover.load(coverUrl(item.cover, "@320w_180h_1c")) {
+            crossfade(false)
+            transformations(RoundedCornersTransformation(r))
+        }
         holder.title.text = item.title
         holder.title.setTextColor(if (holder.view.isFocused) pink else white)
         holder.playingTag.visibility = if (holder.view.isFocused) View.VISIBLE else View.GONE

@@ -576,28 +576,45 @@ object Api {
 
     /** 观看历史 */
     suspend fun history(): List<VideoItem> {
+        // 正确的观看历史接口：/x/web-interface/history/cursor 需要 max / view_at / business 参数
         val r = api(
             "https://api.bilibili.com", "/x/web-interface/history/cursor",
-            mapOf("ps" to "20", "type" to "archive")
+            linkedMapOf(
+                "max" to "0",
+                "view_at" to "0",
+                "business" to "archive",
+                "ps" to "30",
+                "type" to "archive"
+            ),
+            signed = true
         )
+        com.mmo306.mybbtv.AppLog.d("Api.history", "code=" + r.int("code") + " msg=" + r.str("message") + " list=" + r.obj("data").arr("list").size())
         if (r.int("code") != 0) return emptyList()
-        return r.obj("data").arr("list").objects().map { j ->
+        val out = ArrayList<VideoItem>()
+        for (j in r.obj("data").arr("list").objects()) {
             val h = j.obj("history")
-            var bvid = j.str("bvid")
-            if (bvid.isEmpty()) bvid = h.str("bvid")
-            var aid = j.long("aid")
-            if (aid == 0L) aid = h.long("oid")
-            VideoItem(
-                bvid = bvid,
-                aid = aid,
-                cid = j.long("cid"),
-                title = j.str("title"),
-                cover = fixCover(j.str("cover")),
-                durationSec = j.long("duration"),
-                ownerName = j.str("author_name") + j.str("author"),
-                viewCount = j.obj("stat").long("view")
+            var bvid = h.str("bvid")
+            if (bvid.isEmpty()) bvid = j.str("bvid")
+            var aid = h.long("oid")
+            if (aid <= 0L) aid = j.long("aid")
+            var cid = h.long("cid")
+            if (cid <= 0L) cid = j.long("cid")
+            val title = j.str("title")
+            if (bvid.isEmpty()) continue
+            out.add(
+                VideoItem(
+                    bvid = bvid,
+                    aid = aid,
+                    cid = cid,
+                    title = title,
+                    cover = fixCover(j.str("cover")),
+                    durationSec = j.long("duration"),
+                    ownerName = j.str("author_name").ifEmpty { j.str("author") },
+                    pubdate = j.long("view_at")
+                )
             )
         }
+        return out
     }
 
     /** 收藏夹：默认收藏夹（第一个）id */
@@ -766,6 +783,7 @@ object Api {
             root.has("result") && root.get("result").isJsonObject -> root.obj("result")
             else -> JsonObject()
         }
+        com.mmo306.mybbtv.AppLog.d("Api.play", "bvid=$bvid cid=$cid qn=$qn durl=$useDurl code=" + root.int("code") + " msg=" + root.str("message") + " outQn=" + data.int("quality"))
         if (root.int("code") != 0 || data.size() == 0) {
             throw IOException(root.str("message").ifEmpty { "获取播放地址失败" })
         }
@@ -787,6 +805,18 @@ object Api {
         var dur = data.long("timelength")
         if (dur <= 0L && dash != null) dur = dash.long("duration") * 1000
         val actualQn = data.int("quality").let { if (it > 0) it else qn }
+        try {
+            if (dash != null) {
+                val vs = dash.arr("video").objects()
+                val v0 = vs.firstOrNull { it.int("codecid") == 7 } ?: vs.firstOrNull()
+                val host = try { java.net.URL(v0?.str("baseUrl") ?: "").host } catch (_: Exception) { "?" }
+                val backups = v0?.arr("backupUrl")?.size() ?: 0
+                com.mmo306.mybbtv.AppLog.d("Api.play", "dash v=" + vs.map { it.int("id").toString() + "/" + it.int("codecid") } + " dur=" + dash.long("duration") + " host=$host backups=$backups")
+            } else {
+                com.mmo306.mybbtv.AppLog.d("Api.play", "durl=" + durl.size)
+            }
+        } catch (_: Exception) {
+        }
         return PlayData(
             qn = actualQn,
             qualities = qs,

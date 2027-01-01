@@ -9,4 +9,5 @@
     <color name="text">#FFF2EDE8</color>
     <color name="text_dim">#FFA9A29B</color>
     <color name="tab_dim">#FFB1AAA3</color>
+    <color name="ic_launcher_bg">#FB7299</color>
 </resources>

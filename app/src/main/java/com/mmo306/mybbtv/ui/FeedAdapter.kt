@@ -11,6 +11,7 @@ import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import coil.transform.RoundedCornersTransformation
 import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.R
 import com.mmo306.mybbtv.coverUrl
@@ -283,7 +284,11 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
-        holder.cover.load(coverUrl(item.cover, "@360w_200h_1c")) { crossfade(true) }
+        val r = 12f * holder.view.resources.displayMetrics.density
+        holder.cover.load(coverUrl(item.cover, "@360w_200h_1c")) {
+            crossfade(false)
+            transformations(RoundedCornersTransformation(r))
+        }
         holder.dur.text = if (item.durationSec > 0) formatDuration(item.durationSec) else ""
         holder.title.text = item.title
         holder.date.text = formatPubDate(item.pubdate)

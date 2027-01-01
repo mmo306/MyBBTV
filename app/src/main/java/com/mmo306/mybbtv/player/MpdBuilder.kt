@@ -103,9 +103,17 @@ object MpdBuilder {
             else -> ""
         }
         fun score(u: String): Int {
-            if (u.contains("mcdn") || u.contains(":8082") || u.contains("pcdn")) return 10
-            if (wantOg.isEmpty()) return 0
-            return if (u.contains("og=" + wantOg) || u.contains("/" + wantOg + "/")) 0 else 2
+            if (u.contains("mcdn") || u.contains(":8082") || u.contains("pcdn") || u.contains("mountaintoys")) return 10
+            val host = try {
+                java.net.URL(u).host.lowercase()
+            } catch (_: Exception) {
+                ""
+            }
+            val official = host.endsWith("bilivideo.com") || host.endsWith("bilivideo.cn") ||
+                host.endsWith("hdslb.com") || host.endsWith("akamaized.net") || host.endsWith("biliapi.net")
+            var sc = if (official) 0 else 5
+            if (wantOg.isNotEmpty() && !(u.contains("og=" + wantOg) || u.contains("/" + wantOg + "/"))) sc += 2
+            return sc
         }
         val sorted = urls.sortedBy { score(it) }
         for (u in sorted.take(3)) {

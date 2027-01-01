@@ -12,6 +12,7 @@ class App : Application(), ImageLoaderFactory {
         super.onCreate()
         Api.init(this)
         Prefs.init(this)
+        AppLog.init(this)
         PlayerSources.init(this)
         // 每次启动自动清除视频缓存
         PlayerSources.clearCacheOnStartup()
