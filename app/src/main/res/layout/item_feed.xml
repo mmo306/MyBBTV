@@ -94,6 +94,49 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/btnFollow"
+                    style="@style/CircleBtn"
+                    android:text="+" />
+
+                <TextView
+                    android:id="@+id/btnLike"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="12dp"
+                    android:text="赞" />
+
+                <TextView
+                    android:id="@+id/btnDislike"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="12dp"
+                    android:text="踩" />
+
+                <TextView
+                    android:id="@+id/btnFav"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="12dp"
+                    android:text="藏" />
+
+                <TextView
+                    android:id="@+id/btnDanmaku"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="12dp"
+                    android:text="弹" />
+
+                <TextView
+                    android:id="@+id/btnEpisodes"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="12dp"
+                    android:text="选" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
                     android:id="@+id/btnPlayIcon"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -122,32 +165,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/tvTime"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:shadowColor="#99000000"
-                    android:shadowDy="2"
-                    android:shadowRadius="4"
-                    android:text="0:00 · 0:00"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:id="@+id/btnSettings"
-                    style="@style/PillS"
-                    android:text="设置" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -174,52 +192,70 @@
                     android:layout_marginStart="7dp"
                     android:text="1080P 高清" />
 
+                <TextView
+                    android:id="@+id/btnSettings"
+                    style="@style/PillS"
+                    android:layout_marginStart="7dp"
+                    android:text="设置" />
+
                 <View
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
                 <TextView
-                    android:id="@+id/btnFollow"
-                    style="@style/PillS"
-                    android:text="追更" />
+                    android:id="@+id/tvTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:shadowColor="#99000000"
+                    android:shadowDy="2"
+                    android:shadowRadius="4"
+                    android:text="0:00 / 0:00"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/upHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
 
                 <TextView
-                    android:id="@+id/btnLike"
-                    style="@style/PillS"
-                    android:layout_marginStart="7dp"
-                    android:text="赞" />
+                    android:id="@+id/tvUpTag"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_tag"
+                    android:paddingStart="10dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="3dp"
+                    android:text="≡ 最新"
+                    android:textColor="#FFEDEAE6"
+                    android:textSize="11sp" />
 
                 <TextView
-                    android:id="@+id/btnDislike"
-                    style="@style/PillS"
-                    android:layout_marginStart="7dp"
-                    android:text="踩" />
-
-                <TextView
-                    android:id="@+id/btnFav"
-                    style="@style/PillS"
-                    android:layout_marginStart="7dp"
-                    android:text="藏" />
-
-                <TextView
-                    android:id="@+id/btnDanmaku"
-                    style="@style/PillS"
-                    android:layout_marginStart="7dp"
-                    android:text="弹幕 开" />
-
-                <TextView
-                    android:id="@+id/btnEpisodes"
-                    style="@style/PillS"
-                    android:layout_marginStart="7dp"
-                    android:text="选集" />
+                    android:id="@+id/tvUpTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:shadowColor="#99000000"
+                    android:shadowDy="2"
+                    android:shadowRadius="4"
+                    android:text="Ta的作品"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvRelated"
                 android:layout_width="match_parent"
-                android:layout_height="76dp"
-                android:layout_marginTop="8dp"
+                android:layout_height="140dp"
+                android:layout_marginTop="6dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:overScrollMode="never" />

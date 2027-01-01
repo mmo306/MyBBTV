@@ -106,6 +106,7 @@ class FeedActivity : Activity() {
     private var detailJob: Job? = null
     private var stateJob: Job? = null
     private var upJob: Job? = null
+    private var relateJob: Job? = null
     private var dmCid = -1L
     private var curDurMs = 0L
     private var usingDurl = false
@@ -140,7 +141,7 @@ class FeedActivity : Activity() {
                     val p = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
                     h.seekBar.progress = p
                     h.progressAlways.progress = p
-                    h.tvTime.text = formatDuration(player.currentPosition / 1000) + "  ·  " + formatDuration(dur / 1000)
+                    h.tvTime.text = formatDuration(player.currentPosition / 1000) + " / " + formatDuration(dur / 1000)
                 }
                 h.btnPlayIcon.text = if (player.isPlaying) "❚❚" else "▶"
             }
@@ -548,16 +549,22 @@ class FeedActivity : Activity() {
         } else {
             holder.relatedAdapter.setAll(emptyList(), item.bvid)
             holder.rvRelated.visibility = View.GONE
+            holder.upHeader.visibility = View.GONE
             upJob = scope.launch {
                 try {
                     val d = Api.videoDetail(item.bvid)
                     val mid = d.obj("owner").long("mid")
                     val pos = items.indexOfFirst { it.bvid == item.bvid }
                     if (pos >= 0 && mid > 0L) items[pos] = items[pos].copy(ownerMid = mid)
-                    if (mid > 0L && items.getOrNull(currentPos)?.bvid == item.bvid) fetchUp(holder, item.bvid, mid)
+                    if (mid > 0L && items.getOrNull(currentPos)?.bvid == item.bvid) {
+                        fetchUp(holder, item.bvid, mid)
+                    } else if (items.getOrNull(currentPos)?.bvid == item.bvid) {
+                        fallbackRelated(holder, item.bvid)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    if (items.getOrNull(currentPos)?.bvid == item.bvid) fallbackRelated(holder, item.bvid)
                 }
             }
         }
@@ -565,8 +572,8 @@ class FeedActivity : Activity() {
 
     private fun fetchUp(holder: FeedAdapter.VH, bvid: String, mid: Long) {
         val cached = upCache[mid]
-        if (cached != null) {
-            setStrip(holder, bvid, cached)
+        if (cached != null && cached.isNotEmpty()) {
+            setStrip(holder, bvid, cached, isUp = true)
             return
         }
         upJob?.cancel()
@@ -578,19 +585,50 @@ class FeedActivity : Activity() {
             } catch (_: Exception) {
                 emptyList()
             }
-            if (list.isNotEmpty()) upCache[mid] = list
-            if (items.getOrNull(currentPos)?.bvid == bvid) setStrip(holder, bvid, list)
+            if (items.getOrNull(currentPos)?.bvid != bvid) return@launch
+            if (list.isNotEmpty()) {
+                upCache[mid] = list
+                setStrip(holder, bvid, list, isUp = true)
+            } else {
+                // 风控导致 UP 主投稿不可用 → 回落到相关推荐
+                fallbackRelated(holder, bvid)
+            }
         }
     }
 
-    private fun setStrip(holder: FeedAdapter.VH, bvid: String, list: List<VideoItem>) {
+    private fun setStrip(holder: FeedAdapter.VH, bvid: String, list: List<VideoItem>, isUp: Boolean = true) {
         if (list.isEmpty()) {
             holder.relatedAdapter.setAll(emptyList(), bvid)
             holder.rvRelated.visibility = View.GONE
+            holder.upHeader.visibility = View.GONE
             return
         }
         holder.relatedAdapter.setAll(list, bvid)
         holder.rvRelated.visibility = View.VISIBLE
+        holder.upHeader.visibility = View.VISIBLE
+        if (isUp) {
+            val idx = holder.relatedAdapter.currentIndex()
+            holder.tvUpTag.text = "≡ 最新"
+            holder.tvUpTitle.text = "Ta的作品 (" + (if (idx >= 0) idx + 1 else 1) + "/" + list.size + ")"
+        } else {
+            holder.tvUpTag.text = "≡ 推荐"
+            holder.tvUpTitle.text = "相关推荐"
+        }
+    }
+
+    /** UP 主投稿接口被风控时，回落到相关推荐 */
+    private fun fallbackRelated(holder: FeedAdapter.VH, bvid: String) {
+        relateJob?.cancel()
+        relateJob = scope.launch {
+            val list = try {
+                Api.related(bvid).filter { it.bvid.isNotEmpty() && it.bvid != bvid }.take(30)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (items.getOrNull(currentPos)?.bvid == bvid) setStrip(holder, bvid, list, isUp = false)
+        }
     }
 
     // ---------------- 互动 ----------------

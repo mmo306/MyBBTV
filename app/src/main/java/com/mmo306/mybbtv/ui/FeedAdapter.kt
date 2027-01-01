@@ -79,6 +79,9 @@ class FeedAdapter(
         val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
         val btnEpisodes: TextView = view.findViewById(R.id.btnEpisodes)
         val rvRelated: RecyclerView = view.findViewById(R.id.rvRelated)
+        val upHeader: View = view.findViewById(R.id.upHeader)
+        val tvUpTag: TextView = view.findViewById(R.id.tvUpTag)
+        val tvUpTitle: TextView = view.findViewById(R.id.tvUpTitle)
         val progressAlways: ProgressBar = view.findViewById(R.id.progressAlways)
         val tvLoadingBox: View = view.findViewById(R.id.tvLoadingBox)
         val tvLoading: TextView = view.findViewById(R.id.tvLoading)
@@ -127,6 +130,7 @@ class FeedAdapter(
         holder.poster.visibility = View.VISIBLE
         holder.relatedAdapter.setAll(emptyList(), "")
         holder.rvRelated.visibility = View.GONE
+        holder.upHeader.visibility = View.GONE
         holder.btnFollow.tag = position
         holder.btnLike.tag = position
         holder.btnDislike.tag = position
@@ -155,9 +159,8 @@ class FeedAdapter(
             btnDislike.isSelected = disliked.contains(bvid)
             btnFav.isSelected = faved.contains(bvid)
             btnFollow.isSelected = followed.contains(bvid)
-            btnFollow.text = if (followed.contains(bvid)) "已追更" else "追更"
+            btnFollow.text = if (followed.contains(bvid)) "已" else "+"
             btnDanmaku.isSelected = danmakuOn
-            btnDanmaku.text = if (danmakuOn) "弹幕 开" else "弹幕 关"
             btnAuto.isSelected = autoNextOn
             btnAuto.text = if (autoNextOn) "自动连播 开" else "自动连播 关"
             btnSpeed.text = speedText
@@ -176,8 +179,11 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
     private var currentBvid = ""
 
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
+        val coverBox: View = view.findViewById(R.id.coverBox)
         val cover: ImageView = view.findViewById(R.id.cover)
         val dur: TextView = view.findViewById(R.id.dur)
+        val title: TextView = view.findViewById(R.id.upItemTitle)
+        val date: TextView = view.findViewById(R.id.upItemDate)
     }
 
     fun setAll(list: List<VideoItem>, current: String) {
@@ -211,7 +217,19 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
         val item = items[position]
         holder.cover.load(coverUrl(item.cover, "@360w_200h_1c")) { crossfade(true) }
         holder.dur.text = if (item.durationSec > 0) formatDuration(item.durationSec) else ""
+        holder.title.text = item.title
+        holder.date.text = formatPubDate(item.pubdate)
         holder.view.isSelected = item.bvid == currentBvid
+    }
+
+    private fun formatPubDate(sec: Long): String {
+        if (sec <= 0L) return ""
+        return try {
+            val sdf = java.text.SimpleDateFormat("yyyy年M月d日", java.util.Locale.CHINA)
+            sdf.format(java.util.Date(sec * 1000L)) + " 更新"
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     override fun getItemCount(): Int = items.size
