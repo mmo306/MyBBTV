@@ -48,7 +48,11 @@ class VideoAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
-        holder.cover.load(coverUrl(item.cover)) { crossfade(true) }
+        val r = 12f * holder.view.resources.displayMetrics.density
+        holder.cover.load(coverUrl(item.cover)) {
+            crossfade(false)
+            transformations(RoundedCornersTransformation(r))
+        }
         holder.title.text = item.title
         holder.meta.text = item.subtitle
         val b = when {

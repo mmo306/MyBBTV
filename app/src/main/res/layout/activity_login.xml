@@ -28,6 +28,8 @@
 
             <ImageView
                 android:id="@+id/qr"
+            android:background="@drawable/bg_qr"
+            android:clipToOutline="true"
                 android:layout_width="280dp"
                 android:layout_height="280dp"
                 android:contentDescription="login qr"

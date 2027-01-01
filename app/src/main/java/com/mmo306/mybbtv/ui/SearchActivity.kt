@@ -268,7 +268,31 @@ class SearchActivity : Activity() {
         val curTab = tab
         job = scope.launch {
             try {
-                val list = if (curTab == 1) Api.searchPgc(kw) else Api.search(kw, p, orderName())
+                val list: List<VideoItem>
+                var videoCount = 0
+                if (curTab == 1) {
+                    list = Api.searchPgc(kw)
+                } else if (curTab == 0) {
+                    // 综合：影视（番剧/电影）置前 + 视频结果
+                    val pgc = if (p == 1) {
+                        try {
+                            Api.searchPgc(kw)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    val vids = Api.search(kw, p, orderName())
+                    videoCount = vids.size
+                    list = pgc + vids
+                } else {
+                    val vids = Api.search(kw, p, orderName())
+                    videoCount = vids.size
+                    list = vids
+                }
                 if (resultsAdapter.itemCount == 0 && list.isEmpty()) {
                     tvStatus.text = "没有找到相关内容"
                 } else {
@@ -286,7 +310,7 @@ class SearchActivity : Activity() {
                 if (curTab == 1) {
                     hasMore = false
                 } else {
-                    hasMore = list.size >= 15
+                    hasMore = videoCount >= 15
                     if (hasMore) page = p + 1
                 }
             } catch (e: CancellationException) {
@@ -300,7 +324,7 @@ class SearchActivity : Activity() {
     }
 
     private fun onResultClick(item: VideoItem) {
-        if (tab == 1) {
+        if (tab == 1 || item.kind == 1) {
             // 影视结果：用其标题搜索视频
             query = item.title
             updateQueryText()
