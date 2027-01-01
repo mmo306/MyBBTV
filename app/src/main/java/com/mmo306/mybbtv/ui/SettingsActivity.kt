@@ -375,12 +375,15 @@ class SettingsActivity : Activity() {
                 renderOther()
             }
         }
-        addRow("空降助手", "自动跳过赞助 / 片头片尾等片段（BilibiliSponsorBlock）：" + onOff(Prefs.sponsorBlock)) {
-            Prefs.sponsorBlock = !Prefs.sponsorBlock
-            renderOther()
+        addRow("空降助手", "自动跳过赞助 / 片头片尾等片段（当前：" + onOff(Prefs.sponsorBlock) + "）") {
+            startActivity(Intent(this, SponsorSettingsActivity::class.java))
         }
-        addRow("空降跳过提示", "跳过片段时显示提示：" + onOff(Prefs.sponsorToast)) {
-            Prefs.sponsorToast = !Prefs.sponsorToast
+        addRow("检查更新", "从 GitHub 仓库最新 Release 检查并下载更新") {
+            Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show()
+            checkUpdate()
+        }
+        addRow("启动时检查更新", "启动应用时自动检查新版本：" + onOff(Prefs.checkUpdate)) {
+            Prefs.checkUpdate = !Prefs.checkUpdate
             renderOther()
         }
         addRow("清除图片缓存", "清理封面图等图片缓存") {
@@ -392,7 +395,7 @@ class SettingsActivity : Activity() {
             }
             Toast.makeText(this, "已清除图片缓存", Toast.LENGTH_SHORT).show()
         }
-        addRow("关于与致谢", "版本 2.1.0 · 接口逻辑参考 PiliPlus") { showAbout() }
+        addRow("关于与致谢", "版本 2.1.3 · 接口逻辑参考 PiliPlus") { showAbout() }
         addRow("退出登录", if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录") {
             if (Api.isLogin()) {
                 AlertDialog.Builder(this, R.style.AppDialog)
@@ -405,11 +408,20 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun checkUpdate() {
+        Thread {
+            try {
+                kotlinx.coroutines.runBlocking { Updater.check(this@SettingsActivity, false) }
+            } catch (_: Exception) {
+            }
+        }.start()
+    }
+
     private fun showAbout() {
         AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("关于 MyBBTV")
             .setMessage(
-                "版本：2.1.0\n\n" +
+                "版本：2.1.3\n\n" +
                     "界面与交互参考云视听小电视；数据来自 B站 Web 端接口。\n\n" +
                     "接口调用方式、空降助手（BilibiliSponsorBlock）与签名逻辑参考并致谢开源项目 PiliPlus：\n" +
                     "https://github.com/bggRGjQaUbCoE/PiliPlus\n\n" +

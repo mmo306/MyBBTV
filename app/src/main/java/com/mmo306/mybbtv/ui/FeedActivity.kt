@@ -32,6 +32,7 @@ import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.R
 import com.mmo306.mybbtv.formatDuration
 import com.mmo306.mybbtv.model.PlayData
+import com.mmo306.mybbtv.model.SponsorSeg
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
 import com.mmo306.mybbtv.net.arr
@@ -166,7 +167,13 @@ class FeedActivity : Activity() {
     private var attachedScale = 100
 
     private var subs: List<Triple<Float, Float, String>> = emptyList()
-    private var sponsorSegs: List<Triple<String, Float, Float>> = emptyList()
+    private var sponsorSegs: List<SponsorSeg> = emptyList()
+    private var pendingJumpPos = -1
+    private val jumpRunnable = Runnable {
+        val pos = pendingJumpPos
+        pendingJumpPos = -1
+        if (listVisible && pos in items.indices) jumpTo(pos)
+    }
     private var sponsorBvid = ""
     private val sponsorSkipped = HashSet<Int>()
 
@@ -319,6 +326,15 @@ class FeedActivity : Activity() {
         buildListPanel()
         buildPanel()
 
+        // 启动预热：并行拿 buvid 与 wbi key，缩短首次进入推荐流的时间
+        scope.launch { try { Api.warmUp() } catch (_: Exception) {} }
+
+        handler.postDelayed({
+            if (!isFinishing && Prefs.checkUpdate) {
+                scope.launch { Updater.check(this@FeedActivity, true) }
+            }
+        }, 2500)
+
         val extra = intent.getStringExtra(EXTRA_ITEMS)
         if (extra != null) {
             fromList = true
@@ -402,7 +418,8 @@ class FeedActivity : Activity() {
             box.isFocusableInTouchMode = true
             box.setPadding(dp(8), dp(4), dp(8), dp(2))
             val tv = TextView(this@FeedActivity)
-            tv.textSize = 15f
+            tv.textSize = 18f
+            tv.outline(3.5f)
             box.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             val underline = View(this@FeedActivity)
             underline.setBackgroundColor(pink)
@@ -528,8 +545,11 @@ class FeedActivity : Activity() {
     /** 直接切换视频（无翻页动画） */
     private fun jumpTo(pos: Int) {
         if (pos < 0 || pos >= items.size) return
-        rv.scrollToPosition(pos)
-        rv.post { onPageSettled(pos) }
+        try {
+            rv.scrollToPosition(pos)
+            rv.post { if (!isFinishing) onPageSettled(pos) }
+        } catch (_: Exception) {
+        }
     }
 
     private fun focusSelectedTab() {
@@ -553,16 +573,24 @@ class FeedActivity : Activity() {
 
     private fun onListFocus(pos: Int) {
         if (pos < 0 || pos >= items.size) return
-        if (pos != currentPos) jumpTo(pos)
         if (pos >= items.size - 3) loadMore()
+        if (pos == currentPos) return
+        // 连续按上下键时防抖，避免频繁切换造成卡顿
+        pendingJumpPos = pos
+        handler.removeCallbacks(jumpRunnable)
+        handler.postDelayed(jumpRunnable, 120)
     }
 
     private fun onListClick(pos: Int) {
+        handler.removeCallbacks(jumpRunnable)
+        pendingJumpPos = -1
         if (pos in items.indices && pos != currentPos) jumpTo(pos)
         hideList()
     }
 
     private fun hideList() {
+        handler.removeCallbacks(jumpRunnable)
+        pendingJumpPos = -1
         listVisible = false
         listPanel.visibility = View.GONE
         overlayVisible = false
@@ -622,11 +650,13 @@ class FeedActivity : Activity() {
         return rv.findViewHolderForAdapterPosition(attachedPos) as? FeedAdapter.VH
     }
 
-    private fun onPageSettled(pos: Int) {
+    private fun onPageSettled(pos: Int, attempt: Int = 0) {
         val item = items.getOrNull(pos) ?: return
         val holder = rv.findViewHolderForAdapterPosition(pos) as? FeedAdapter.VH
         if (holder == null) {
-            rv.postDelayed({ if (attachedPos != pos) onPageSettled(pos) }, 150)
+            if (attempt < 20) {
+                rv.postDelayed({ if (attachedPos != pos) onPageSettled(pos, attempt + 1) }, 150)
+            }
             return
         }
         if (attachedPos == pos && holder.playerView.player === player && player.mediaItemCount > 0) {
@@ -685,6 +715,7 @@ class FeedActivity : Activity() {
         // 首帧之后再依次做低优先级请求，避免弱网/老电视上抢占带宽导致首帧更慢
         handler.postDelayed({
             if (currentPos == pos) {
+                preload(pos + 1)
                 if (Prefs.danmakuOn && curCid > 0L) loadDanmaku(holder, curCid, curDurMs)
                 if (curCid > 0L && Prefs.showViewers) loadViewers(item.bvid, curCid)
             }
@@ -694,10 +725,9 @@ class FeedActivity : Activity() {
         }, 1600)
         handler.postDelayed({
             if (currentPos == pos) {
-                preload(pos + 1)
                 loadStrip(holder, item)
             }
-        }, 2600)
+        }, 2200)
         handler.postDelayed({
             if (currentPos == pos && Prefs.sponsorBlock && curCid > 0L) loadSponsor(item.bvid, curCid)
         }, 3600)
@@ -919,7 +949,7 @@ class FeedActivity : Activity() {
     private fun loadSponsor(bvid: String, cid: Long) {
         scope.launch {
             try {
-                val segs = Api.sponsorSegments(bvid, cid)
+                val segs: List<SponsorSeg> = Api.sponsorSegments(bvid, cid)
                 if (items.getOrNull(currentPos)?.bvid == bvid) {
                     sponsorSegs = segs
                     sponsorBvid = bvid
@@ -938,10 +968,18 @@ class FeedActivity : Activity() {
         val sec = player.currentPosition / 1000f
         for ((i, seg) in sponsorSegs.withIndex()) {
             if (i in sponsorSkipped) continue
-            if (sec >= seg.second - 0.6f && sec < seg.third - 1.0f) {
+            val act = Prefs.sponsorAction(seg.category)
+            if (act == "off" || act == "manual") continue
+            if ((seg.end - seg.start) * 1000f < Prefs.sponsorMinMs) continue
+            if (sec >= seg.start + 0.15f && sec < seg.end - 0.8f) {
                 sponsorSkipped.add(i)
-                player.seekTo((seg.third * 1000).toLong())
-                if (Prefs.sponsorToast) showHint("已跳过：" + seg.first)
+                player.seekTo((seg.end * 1000).toLong())
+                Prefs.sponsorSkippedCount = Prefs.sponsorSkippedCount + 1
+                Prefs.sponsorSavedSec = Prefs.sponsorSavedSec + (seg.end - seg.start)
+                if (Prefs.sponsorTrack && seg.uuid.isNotEmpty()) {
+                    scope.launch { Api.reportSponsorViewed(seg.uuid) }
+                }
+                if (Prefs.sponsorToast) showHint("已空降跳过：" + seg.name)
                 break
             }
         }
@@ -1740,6 +1778,11 @@ class FeedActivity : Activity() {
             }
             if (listVisible) {
                 val f = currentFocus
+                if (f == null && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN ||
+                        k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_CENTER)) {
+                    if (currentPos in items.indices) focusListItem(currentPos) else focusListItem(0)
+                    return true
+                }
                 val inList = f != null && isDescendant(plList, f)
                 val inTabs = f != null && isDescendant(plTabs, f)
                 when (k) {
@@ -1748,9 +1791,12 @@ class FeedActivity : Activity() {
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (inList) {
-                            focusSelectedTab()
-                            return true
+                        if (inList && f != null) {
+                            val pos = plList.getChildAdapterPosition(f)
+                            if (pos <= 0) {
+                                focusSelectedTab()
+                                return true
+                            }
                         }
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {

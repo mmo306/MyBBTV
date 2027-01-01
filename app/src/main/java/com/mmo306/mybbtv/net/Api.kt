@@ -13,6 +13,9 @@ import com.mmo306.mybbtv.player.Danmaku
 import com.mmo306.mybbtv.player.DanmakuParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -31,6 +34,8 @@ object Api {
 
     private lateinit var prefs: SharedPreferences
     private var buvidChecked = false
+    private val buvidMutex = kotlinx.coroutines.sync.Mutex()
+    private val wbiMutex = kotlinx.coroutines.sync.Mutex()
 
     const val APP_UA = "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/Pixel 6 mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/13 network/2"
 
@@ -147,8 +152,15 @@ object Api {
 
     private suspend fun ensureBuvidOnce() {
         if (buvidChecked) return
-        buvidChecked = true
-        if (CookieStore.get("buvid3") != null) return
+        buvidMutex.withLock {
+            if (buvidChecked) return
+            buvidChecked = true
+            if (CookieStore.get("buvid3") != null) return
+            doEnsureBuvid()
+        }
+    }
+
+    private suspend fun doEnsureBuvid() {
         try {
             val r = api("https://api.bilibili.com", "/x/frontend/finger/spi")
             val d = r.obj("data")
@@ -165,9 +177,12 @@ object Api {
 
     private suspend fun ensureWbi() {
         if (Wbi.ready() && System.currentTimeMillis() - Wbi.fetchedAt < 6 * 3600_000L) return
-        try {
-            refreshNav()
-        } catch (_: Exception) {
+        wbiMutex.withLock {
+            if (Wbi.ready() && System.currentTimeMillis() - Wbi.fetchedAt < 6 * 3600_000L) return
+            try {
+                refreshNav()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -354,14 +369,9 @@ object Api {
         }
     }
 
-    /** 空降助手（BilibiliSponsorBlock）：返回 (分类中文名, 开始秒, 结束秒) */
-    suspend fun sponsorSegments(bvid: String, cid: Long): List<Triple<String, Float, Float>> {
-        val names = mapOf(
-            "sponsor" to "赞助广告", "selfpromo" to "自我推广", "exclusive_access" to "抢先体验",
-            "interaction" to "三连提醒", "intro" to "片头", "outro" to "片尾",
-            "preview" to "预告", "music_offtopic" to "音乐非音乐部分", "filler" to "填充内容",
-            "poi_highlight" to "高能点"
-        )
+    /** 空降助手（BilibiliSponsorBlock）片段列表 */
+    suspend fun sponsorSegments(bvid: String, cid: Long): List<com.mmo306.mybbtv.model.SponsorSeg> {
+        val meta = com.mmo306.mybbtv.model.SponsorMeta.entries.associateBy { it.key }
         return try {
             val url = "https://bsb.prts.cc/api/skipSegments?videoID=" + enc(bvid) + "&cid=" + cid
             val arr = withContext(Dispatchers.IO) {
@@ -377,7 +387,7 @@ object Api {
                 }
             }
             if (!arr.isJsonArray) return emptyList()
-            val out = ArrayList<Triple<String, Float, Float>>()
+            val out = ArrayList<com.mmo306.mybbtv.model.SponsorSeg>()
             for (e in arr.asJsonArray) {
                 if (!e.isJsonObject) continue
                 val o = e.asJsonObject
@@ -385,14 +395,70 @@ object Api {
                 if (act.isNotEmpty() && act != "skip") continue
                 val seg = o.arr("segment")
                 if (seg.size() < 2) continue
-                val s = seg.get(0).asFloat
-                val t = seg.get(1).asFloat
+                val st = seg.get(0).asFloat
+                val en = seg.get(1).asFloat
                 val cat = o.str("category")
-                out.add(Triple(names[cat] ?: cat, s, t))
+                val m = meta[cat]
+                out.add(
+                    com.mmo306.mybbtv.model.SponsorSeg(
+                        category = cat,
+                        name = m?.label ?: cat,
+                        desc = m?.desc ?: "",
+                        start = st,
+                        end = en,
+                        uuid = o.str("UUID")
+                    )
+                )
             }
-            out.sortedBy { it.second }
+            out.sortedBy { it.start }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    /** 空降助手服务器是否正常 */
+    suspend fun sponsorReady(): Boolean {
+        return try {
+            withContext(Dispatchers.IO) {
+                val req = Request.Builder().url("https://bsb.prts.cc/api/ready").build()
+                client.newCall(req).execute().use { resp -> resp.isSuccessful }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 上报已观看片段（跳过次数统计跟踪） */
+    suspend fun reportSponsorViewed(uuid: String) {
+        if (uuid.isEmpty()) return
+        try {
+            withContext(Dispatchers.IO) {
+                val body = okhttp3.FormBody.Builder().add("UUID", uuid).build()
+                val req = Request.Builder().url("https://bsb.prts.cc/api/viewedVideoSponsorTime").post(body).build()
+                client.newCall(req).execute().close()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    // 启动预热：并行拿 buvid 与 wbi key，缩短首次进入推荐流时间
+    suspend fun warmUp() {
+        try {
+            coroutineScope {
+                launch {
+                    try {
+                        ensureBuvidOnce()
+                    } catch (_: Exception) {
+                    }
+                }
+                launch {
+                    try {
+                        refreshNav()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 

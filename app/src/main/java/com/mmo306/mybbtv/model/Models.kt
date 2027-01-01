@@ -33,3 +33,14 @@ data class PlayData(
     val durl: List<String> = emptyList(),
     val durationMs: Long = 0
 )
+
+
+/** 空降助手片段 */
+data class SponsorSeg(
+    val category: String = "",
+    val name: String = "",
+    val desc: String = "",
+    val start: Float = 0f,
+    val end: Float = 0f,
+    val uuid: String = ""
+)

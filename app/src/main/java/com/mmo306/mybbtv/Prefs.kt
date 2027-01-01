@@ -11,7 +11,7 @@ object Prefs {
     }
 
     var qn: Int
-        get() = sp.getInt("qn", 127)
+        get() = sp.getInt("qn", 80)
         set(v) = sp.edit().putInt("qn", v).apply()
 
     var danmakuOn: Boolean
@@ -148,6 +148,51 @@ object Prefs {
     var appScale: Int
         get() = sp.getInt("app_scale", 100)
         set(v) = sp.edit().putInt("app_scale", v.coerceIn(80, 130)).apply()
+
+    /** 启动时检查更新 */
+    var checkUpdate: Boolean
+        get() = sp.getBoolean("check_update", true)
+        set(v) = sp.edit().putBoolean("check_update", v).apply()
+
+    /** 已忽略的更新版本 tag */
+    var ignoreUpdate: String
+        get() = sp.getString("ignore_update", "") ?: ""
+        set(v) = sp.edit().putString("ignore_update", v).apply()
+
+    /** 空降助手：分类动作 skip / manual / off（默认 skip） */
+    fun sponsorAction(cat: String): String = sp.getString("sb_act_" + cat, "skip") ?: "skip"
+    fun setSponsorAction(cat: String, act: String) = sp.edit().putString("sb_act_" + cat, act).apply()
+
+    /** 空降助手：最短片段时长（毫秒，低于该时长不跳） */
+    var sponsorMinMs: Int
+        get() = sp.getInt("sb_min_ms", 0)
+        set(v) = sp.edit().putInt("sb_min_ms", v.coerceIn(0, 10000)).apply()
+
+    /** 空降助手：跳过次数统计跟踪（上报已观看） */
+    var sponsorTrack: Boolean
+        get() = sp.getBoolean("sb_track", true)
+        set(v) = sp.edit().putBoolean("sb_track", v).apply()
+
+    /** 空降助手：本地用户ID */
+    var sponsorUserId: String
+        get() {
+            var v = sp.getString("sb_uid", "") ?: ""
+            if (v.isEmpty()) {
+                v = java.util.UUID.randomUUID().toString().replace("-", "")
+                sp.edit().putString("sb_uid", v).apply()
+            }
+            return v
+        }
+        set(v) = sp.edit().putString("sb_uid", v).apply()
+
+    /** 空降助手：本地统计 */
+    var sponsorSkippedCount: Int
+        get() = sp.getInt("sb_cnt", 0)
+        set(v) = sp.edit().putInt("sb_cnt", v).apply()
+
+    var sponsorSavedSec: Float
+        get() = sp.getFloat("sb_saved", 0f)
+        set(v) = sp.edit().putFloat("sb_saved", v).apply()
 
     fun danmakuTextSp(): Float = when (danmakuSize) {
         0 -> 17f
