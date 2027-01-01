@@ -1325,7 +1325,7 @@ class FeedActivity : Activity() {
         relateJob?.cancel()
         relateJob = scope.launch {
             val list = try {
-                Api.related(bvid).filter { it.bvid.isNotEmpty() && it.bvid != bvid }.take(30)
+                Api.related(bvid).filter { it.bvid.isNotEmpty() && it.bvid != bvid }.take(60)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1614,7 +1614,7 @@ class FeedActivity : Activity() {
                         showHint("已经投过币啦")
                     } else {
                         try {
-                            Api.coin(item.aid)
+                            Api.coin(item.aid, 1, item.bvid)
                             adapter.coined.add(item.bvid)
                             bumpCount(pos, kind, +1)
                             refreshActive(item.bvid)
@@ -1767,7 +1767,7 @@ class FeedActivity : Activity() {
         if (shake) activeHolder()?.let { startShake(it.btnCoin) }
         scope.launch {
             try {
-                Api.coin(item.aid, count)
+                Api.coin(item.aid, count, item.bvid)
                 adapter.coined.add(item.bvid)
                 bumpCount(pos, FeedAdapter.A_COIN, count)
                 refreshActive(item.bvid)
@@ -1850,7 +1850,7 @@ class FeedActivity : Activity() {
                     bumpCount(currentPos, FeedAdapter.A_LIKE, +1)
                 }
                 if (!adapter.coined.contains(bvid)) {
-                    Api.coin(item.aid)
+                    Api.coin(item.aid, 1, item.bvid)
                     adapter.coined.add(bvid)
                     bumpCount(currentPos, FeedAdapter.A_COIN, +1)
                 }

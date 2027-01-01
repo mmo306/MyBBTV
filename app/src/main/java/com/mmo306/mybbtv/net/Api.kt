@@ -56,10 +56,12 @@ object Api {
                 .retryOnConnectionFailure(true)
                 .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
                 .addInterceptor { chain ->
-                    val req = chain.request().newBuilder()
-                        .header("User-Agent", UA)
-                        .header("Referer", "https://www.bilibili.com/")
-                        .header("Accept", "application/json, text/plain, */*")
+                    val orig = chain.request()
+                    val req = orig.newBuilder()
+                        .header("User-Agent", orig.header("User-Agent") ?: UA)
+                        .header("Referer", orig.header("Referer") ?: "https://www.bilibili.com/")
+                        .header("Origin", "https://www.bilibili.com")
+                        .header("Accept", orig.header("Accept") ?: "application/json, text/plain, */*")
                         .build()
                     chain.proceed(req)
                 }
@@ -517,7 +519,7 @@ object Api {
     }
 
     /** UP 主投稿（App 接口，风控较松）：/x/v2/space/archive/cursor */
-    private suspend fun userVideosApp(mid: Long, ps: Int): List<VideoItem> = withContext(Dispatchers.IO) {
+    private suspend fun userVideosAppPage(mid: Long, ps: Int, pn: Int): List<VideoItem> = withContext(Dispatchers.IO) {
         val params = sortedMapOf<String, String>()
         params["appkey"] = "dfca71928277209b"
         params["build"] = "8430300"
@@ -526,7 +528,7 @@ object Api {
         params["mobi_app"] = "android"
         params["order"] = "pubdate"
         params["platform"] = "android"
-        params["pn"] = "1"
+        params["pn"] = pn.toString()
         params["ps"] = ps.toString()
         params["qn"] = "80"
         params["s_locale"] = "zh_CN"
@@ -543,7 +545,7 @@ object Api {
             .build()
         val text = client.newCall(req).execute().use { resp -> resp.body?.string() ?: "" }
         val r = try { JsonParser.parseString(text).asJsonObject } catch (_: Exception) { JsonObject() }
-        com.mmo306.mybbtv.AppLog.d("Api.userVideos", "app code=" + r.int("code") + " msg=" + r.str("message") + " n=" + r.obj("data").arr("item").size())
+        com.mmo306.mybbtv.AppLog.d("Api.userVideos", "app pn=$pn code=" + r.int("code") + " msg=" + r.str("message") + " n=" + r.obj("data").arr("item").size())
         if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "App 投稿接口失败" })
         val items = r.obj("data").arr("item").objects()
         items.map { j ->
@@ -564,6 +566,26 @@ object Api {
                 pubdate = j.long("ctime")
             )
         }
+    }
+
+    private suspend fun userVideosApp(mid: Long, ps: Int): List<VideoItem> {
+        val out = ArrayList<VideoItem>()
+        val seen = HashSet<String>()
+        for (pn in 1..5) {
+            val page = try {
+                userVideosAppPage(mid, ps, pn)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (page.isEmpty()) break
+            for (v in page) {
+                if (v.bvid.isNotEmpty() && seen.add(v.bvid)) out.add(v)
+            }
+            if (page.size < 20) break
+        }
+        return out
     }
 
     suspend fun userVideos(mid: Long, ps: Int = 30): List<VideoItem> {
@@ -746,28 +768,46 @@ object Api {
 
     /** 加入稍后再看 */
     suspend fun laterAdd(aid: Long, bvid: String): Boolean {
-        val r = postForm(
-            "https://api.bilibili.com", "/x/v2/history/toview/add",
-            mapOf("aid" to aid.toString(), "bvid" to bvid, "csrf" to csrf())
-        )
-        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "加入稍后再看失败" })
-        return true
+        var last = ""
+        val variants = ArrayList<Pair<String, Map<String, String>>>()
+        if (bvid.isNotEmpty()) variants.add("bvid" to mapOf("bvid" to bvid, "csrf" to csrf()))
+        if (aid > 0L) variants.add("aid" to mapOf("aid" to aid.toString(), "csrf" to csrf()))
+        if (bvid.isNotEmpty() && aid > 0L) variants.add("both" to mapOf("aid" to aid.toString(), "bvid" to bvid, "csrf" to csrf()))
+        for ((tag, p) in variants) {
+            try {
+                val r = postForm("https://api.bilibili.com", "/x/v2/history/toview/add", p)
+                com.mmo306.mybbtv.AppLog.d("Api.laterAdd", "tag=$tag aid=$aid bvid=$bvid code=" + r.int("code") + " msg=" + r.str("message"))
+                if (r.int("code") == 0) return true
+                last = r.str("message")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                last = e.message ?: ""
+            }
+        }
+        throw IOException(last.ifEmpty { "加入稍后再看失败" })
     }
 
     /** 移出稍后再看 */
     suspend fun laterDel(aid: Long): Boolean {
-        var r = postForm(
-            "https://api.bilibili.com", "/x/v2/history/toview/del",
-            mapOf("aid" to aid.toString(), "csrf" to csrf())
-        )
-        if (r.int("code") != 0) {
-            r = postForm(
-                "https://api.bilibili.com", "/x/v2/history/toview/v2/dels",
-                mapOf("resources" to aid.toString(), "csrf" to csrf())
-            )
+        var last = ""
+        val variants = ArrayList<Pair<String, Map<String, String>>>()
+        variants.add("del" to mapOf("aid" to aid.toString(), "csrf" to csrf()))
+        variants.add("dels" to mapOf("resources" to aid.toString(), "csrf" to csrf()))
+        for ((tag, p) in variants) {
+            val path = if (tag == "dels") "/x/v2/history/toview/v2/dels" else "/x/v2/history/toview/del"
+            try {
+                val r = postForm("https://api.bilibili.com", path, p)
+                com.mmo306.mybbtv.AppLog.d("Api.laterDel", "tag=$tag aid=$aid code=" + r.int("code") + " msg=" + r.str("message"))
+                if (r.int("code") == 0) return true
+                last = r.str("message")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                last = e.message ?: ""
+            }
         }
-        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "移出稍后再看失败" })
-        return true
+        throw IOException(last.ifEmpty { "移出稍后再看失败" })
     }
 
     /** 删除单条观看历史 */
@@ -780,17 +820,16 @@ object Api {
         return true
     }
 
-    /** 上报观看历史（让服务端记录观看记录；type=3 稿件） */
+    /** 上报观看历史 */
     suspend fun historyReport(aid: Long, type: Int = 3): Boolean {
         val r = postForm(
             "https://api.bilibili.com", "/x/v2/history/report",
             mapOf("aid" to aid.toString(), "type" to type.toString(), "csrf" to csrf())
         )
-        com.mmo306.mybbtv.AppLog.d("Api.report", "history aid=$aid code=" + r.int("code") + " msg=" + r.str("message"))
         return r.int("code") == 0
     }
 
-    /** 上报播放进度（web heartbeat，同步观看进度） */
+    /** 上报播放进度（web heartbeat） */
     suspend fun heartBeat(bvid: String, cid: Long, playedSec: Long): Boolean {
         val r = postForm(
             "https://api.bilibili.com", "/x/click-interface/web/heartbeat",
@@ -811,7 +850,6 @@ object Api {
         val out = ArrayList<com.mmo306.mybbtv.model.FavFolder>()
         val mid = loginMid()
         if (mid <= 0L) return out
-        // 自己创建的
         try {
             val r = api(
                 "https://api.bilibili.com", "/x/v3/fav/folder/created/list-all",
@@ -834,7 +872,6 @@ object Api {
             throw e
         } catch (_: Exception) {
         }
-        // 收藏的（别人创建的）
         try {
             val r = api(
                 "https://api.bilibili.com", "/x/v3/fav/folder/collected/list",
@@ -1154,12 +1191,31 @@ object Api {
         return true
     }
 
-    suspend fun coin(aid: Long, multiply: Int = 1): Boolean {
-        val r = postForm(
-            "https://api.bilibili.com", "/x/web-interface/coin/add",
-            mapOf("aid" to aid.toString(), "multiply" to multiply.coerceIn(1, 2).toString(), "select_like" to "0", "csrf" to csrf())
+    suspend fun coin(aid: Long, multiply: Int = 1, bvid: String = ""): Boolean {
+        val m = multiply.coerceIn(1, 2).toString()
+        var lastMsg = ""
+        // App 接口优先（Web 接口易被判「非法访问」）
+        try {
+            val r = postForm(
+                "https://app.bilibili.com", "/x/v2/view/coin/add",
+                mapOf("aid" to aid.toString(), "multiply" to m, "select_like" to "0", "csrf" to csrf())
+            )
+            com.mmo306.mybbtv.AppLog.d("Api.coin", "app aid=$aid bvid=$bvid m=$m code=" + r.int("code") + " msg=" + r.str("message"))
+            if (r.int("code") == 0) return true
+            lastMsg = r.str("message")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lastMsg = e.message ?: ""
+        }
+        // Web 兜底
+        val params = linkedMapOf(
+            "aid" to aid.toString(), "multiply" to m, "select_like" to "0", "csrf" to csrf()
         )
-        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "投币失败" })
+        if (bvid.isNotEmpty()) params["bvid"] = bvid
+        val r2 = postForm("https://api.bilibili.com", "/x/web-interface/coin/add", params)
+        com.mmo306.mybbtv.AppLog.d("Api.coin", "web aid=$aid bvid=$bvid m=$m code=" + r2.int("code") + " msg=" + r2.str("message"))
+        if (r2.int("code") != 0) throw IOException(r2.str("message").ifEmpty { lastMsg.ifEmpty { "投币失败" } })
         return true
     }
 
