@@ -71,7 +71,12 @@ class LibraryActivity : Activity() {
                         1 -> curFolderTitle.ifEmpty { "收藏" }
                         else -> "稍后播放"
                     }
-                    FeedActivity.start(this, items, pos, t)
+                    val src = when (mode) {
+                        0 -> "history"
+                        1 -> "fav_" + curFolderId
+                        else -> "later"
+                    }
+                    FeedActivity.startFromSource(this, src, items[pos], pos, t)
                 }
             },
             { item -> historyMeta(item) },

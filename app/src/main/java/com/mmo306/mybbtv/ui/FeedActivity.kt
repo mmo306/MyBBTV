@@ -65,6 +65,8 @@ class FeedActivity : Activity() {
 
     companion object {
         private const val EXTRA_ITEMS = "items"
+        private const val EXTRA_SOURCE = "source"
+        private const val EXTRA_ITEM = "item"
         private const val EXTRA_INDEX = "index"
         private const val EXTRA_TITLE = "title"
 
@@ -81,6 +83,15 @@ class FeedActivity : Activity() {
             32 to "480P 清晰", 16 to "360P 流畅"
         )
         private val PLAY_MODES = arrayOf("自动连播", "单集循环", "列表循环", "播完暂停", "播完退出")
+
+        fun startFromSource(ctx: Context, source: String, item: VideoItem, index: Int, title: String) {
+            val i = Intent(ctx, FeedActivity::class.java)
+            i.putExtra(EXTRA_SOURCE, source)
+            i.putExtra(EXTRA_ITEM, Gson().toJson(item))
+            i.putExtra(EXTRA_INDEX, index)
+            i.putExtra(EXTRA_TITLE, title)
+            ctx.startActivity(i)
+        }
 
         fun start(ctx: Context, items: List<VideoItem>? = null, index: Int = 0, title: String = "") {
             val i = Intent(ctx, FeedActivity::class.java)
@@ -421,6 +432,55 @@ class FeedActivity : Activity() {
             }
         }, 2500)
 
+        val src = intent.getStringExtra(EXTRA_SOURCE)
+        if (!src.isNullOrEmpty()) {
+            fromList = true
+            listPanel.visibility = View.GONE
+            listVisible = false
+            val single = try {
+                Gson().fromJson(intent.getStringExtra(EXTRA_ITEM), VideoItem::class.java)
+            } catch (_: Exception) {
+                null
+            }
+            if (single != null) {
+                items.add(single)
+                adapter.notifyDataSetChanged()
+                listAdapter.notifyDataSetChanged()
+                rv.post {
+                    rv.scrollToPosition(0)
+                    rv.post { onPageSettled(0) }
+                }
+                scope.launch {
+                    try {
+                        val full = withContext(Dispatchers.IO) { loadSourceList(src) }
+                        if (full.isNotEmpty() && !isFinishing) {
+                            val curB = single.bvid
+                            val reordered = ArrayList<VideoItem>()
+                            reordered.add(single)
+                            for (v in full) {
+                                if (v.bvid.isNotEmpty() && v.bvid != curB) reordered.add(v)
+                            }
+                            items.clear()
+                            items.addAll(reordered)
+                            adapter.notifyDataSetChanged()
+                            listAdapter.notifyDataSetChanged()
+                            val h = activeHolder()
+                            if (h != null) {
+                                if (player.playbackState == Player.STATE_READY) {
+                                    h.poster.visibility = View.GONE
+                                    h.loadingInfo.visibility = View.GONE
+                                    h.tvLoadingBox.visibility = View.GONE
+                                }
+                                syncActionState(items[0])
+                                refreshActive(items[0].bvid)
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            return
+        }
         val dbgBvid = intent.getStringExtra("bvid")
         if (!dbgBvid.isNullOrEmpty()) {
             fromList = true
@@ -520,7 +580,8 @@ class FeedActivity : Activity() {
             box.gravity = Gravity.CENTER_HORIZONTAL
             box.isFocusable = true
             box.isFocusableInTouchMode = true
-            box.setPadding(dp(8), dp(4), dp(8), dp(2))
+            box.setBackgroundResource(R.drawable.bg_tab_focus)
+            box.setPadding(dp(12), dp(6), dp(12), dp(4))
             val tv = TextView(this@FeedActivity)
             tv.textSize = 18f
             tv.outline(3.5f)
@@ -566,6 +627,53 @@ class FeedActivity : Activity() {
 
     private fun onClickTab(index: Int) {
         if (!fromList && index in tabs.indices) selectTab(index)
+    }
+
+    private suspend fun loadSourceList(source: String): List<VideoItem> {
+        val cached = com.mmo306.mybbtv.LocalCache.load(source)
+        if (cached.isNotEmpty()) return cached
+        return when {
+            source == "history" -> {
+                val out = ArrayList<VideoItem>()
+                var max = 0L
+                var viewAt = 0L
+                var pages = 0
+                while (pages < 30) {
+                    val res = Api.history(max, viewAt)
+                    if (res.items.isEmpty()) break
+                    out.addAll(res.items)
+                    pages++
+                    if (!res.hasMore) break
+                    max = res.nextMax
+                    viewAt = res.nextViewAt
+                }
+                out
+            }
+            source == "later" -> {
+                val out = ArrayList<VideoItem>()
+                for (p in 1..30) {
+                    val list = Api.laterList(p)
+                    if (list.isEmpty()) break
+                    out.addAll(list)
+                    if (list.size < 20) break
+                }
+                out
+            }
+            source.startsWith("fav_") -> {
+                val fid = source.removePrefix("fav_").toLongOrNull() ?: 0L
+                val out = ArrayList<VideoItem>()
+                if (fid > 0L) {
+                    for (p in 1..40) {
+                        val list = Api.favList(fid, p)
+                        if (list.isEmpty()) break
+                        out.addAll(list)
+                        if (list.size < 20) break
+                    }
+                }
+                out
+            }
+            else -> emptyList()
+        }
     }
 
     private fun selectTab(index: Int) {
@@ -1296,6 +1404,7 @@ class FeedActivity : Activity() {
             }
         } catch (_: Exception) {
         }
+        if (upd.ownerMid > 0L && Api.isLogin()) syncFollowState(bvid, upd.ownerMid)
         val h = rv.findViewHolderForAdapterPosition(pos) as? FeedAdapter.VH ?: return
         adapter.bindInfo(h, upd)
         if (seasonUpdated && items.getOrNull(currentPos)?.bvid == bvid) {
@@ -1396,11 +1505,26 @@ class FeedActivity : Activity() {
 
     // ---------------- 互动 ----------------
 
+    private fun syncFollowState(bvid: String, mid: Long) {
+        if (!Api.isLogin() || mid <= 0L) return
+        scope.launch {
+            try {
+                val f = Api.relationFollowed(mid)
+                if (f) adapter.followed.add(bvid) else adapter.followed.remove(bvid)
+                refreshActive(bvid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun syncActionState(item: VideoItem) {
         stateJob?.cancel()
         if (!Api.isLogin() || item.aid <= 0L) return
         val bvid = item.bvid
         val aid = item.aid
+        if (item.ownerMid > 0L) syncFollowState(bvid, item.ownerMid)
         stateJob = scope.launch {
             try {
                 val likeDef = async { try { Api.hasLike(aid) } catch (e: CancellationException) { throw e } catch (_: Exception) { false } }
@@ -1599,9 +1723,16 @@ class FeedActivity : Activity() {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (on) adapter.followed.remove(item.bvid) else adapter.followed.add(item.bvid)
-                        refreshActive(item.bvid)
-                        showHint(e.message ?: "关注操作失败")
+                        val msg = e.message ?: ""
+                        if (on && msg.contains("已关注")) {
+                            adapter.followed.add(item.bvid)
+                            refreshActive(item.bvid)
+                            showHint("已关注该 UP 主")
+                        } else {
+                            if (on) adapter.followed.remove(item.bvid) else adapter.followed.add(item.bvid)
+                            refreshActive(item.bvid)
+                            showHint(msg.ifEmpty { "关注操作失败" })
+                        }
                     }
                 }
                 FeedAdapter.A_LIKE -> {

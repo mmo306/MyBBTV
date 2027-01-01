@@ -942,6 +942,24 @@ object Api {
     }
 
     /** 关注 / 取消关注 UP 主 */
+    /** 查询是否已关注该 UP 主 */
+    suspend fun relationFollowed(mid: Long): Boolean {
+        if (mid <= 0L) return false
+        return try {
+            val r = api(
+                "https://api.bilibili.com", "/x/relation",
+                mapOf("fid" to mid.toString(), "jsonp" to "jsonp")
+            )
+            if (r.int("code") != 0) return false
+            val attr = r.obj("data").int("attribute")
+            attr == 2 || attr == 6
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun follow(mid: Long, on: Boolean = true): Boolean {
         val r = postForm(
             "https://api.bilibili.com", "/x/relation/modify",
