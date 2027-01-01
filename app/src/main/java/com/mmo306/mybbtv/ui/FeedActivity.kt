@@ -153,6 +153,32 @@ class FeedActivity : Activity() {
     private var stripCycle = -1
     private var seasonEpisodes: List<VideoItem> = emptyList()
     private var seasonTitle = ""
+    private var seekHoldDir = 0
+    private var seekHoldStarted = false
+    private val seekHoldRunnable = object : Runnable {
+        override fun run() {
+            if (seekHoldDir == 0) return
+            seekHoldStarted = true
+            val dur = player.duration
+            if (dur > 0) {
+                var target = player.currentPosition + seekHoldDir * 1500L
+                if (target < 0) target = 0
+                if (target > dur) target = dur
+                try {
+                    player.seekTo(target)
+                } catch (_: Exception) {
+                }
+                val h = activeHolder()
+                if (h != null) {
+                    val p = ((target * 1000) / dur).toInt().coerceIn(0, 1000)
+                    h.seekBar.progress = p
+                    h.progressAlways.progress = p
+                    h.tvTime.text = formatDuration(target / 1000) + " / " + formatDuration(dur / 1000)
+                }
+            }
+            handler.postDelayed(this, 100)
+        }
+    }
     private val shakeAnims = ArrayList<android.animation.Animator>()
     private val shakeViews = ArrayList<View>()
     private var playingBvid = ""
@@ -1905,6 +1931,7 @@ class FeedActivity : Activity() {
     }
 
     private fun hideOverlay() {
+        stopSeekHold()
         handler.removeCallbacks(hideOverlayTask)
         if (panelVisible) closePanel(false)
         val h = activeHolder()
@@ -1943,6 +1970,21 @@ class FeedActivity : Activity() {
             scheduleHideOverlay()
             showHint("继续播放")
         }
+    }
+
+    private fun startSeekHold(dir: Int) {
+        stopSeekHold()
+        seekHoldDir = dir
+        seekHoldStarted = false
+        handler.postDelayed(seekHoldRunnable, 260)
+    }
+
+    private fun stopSeekHold(): Boolean {
+        val moved = seekHoldStarted
+        seekHoldDir = 0
+        seekHoldStarted = false
+        handler.removeCallbacks(seekHoldRunnable)
+        return moved
     }
 
     private fun seekBy(deltaMs: Long) {
@@ -2279,6 +2321,14 @@ class FeedActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val k = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) {
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (seekHoldDir != 0) {
+                    val dir = seekHoldDir
+                    val moved = stopSeekHold()
+                    if (!moved) seekBy(if (dir < 0) -10000L else 10000L)
+                    return true
+                }
+            }
             if (isOkKey(k)) {
                 if (panelVisible || listVisible) return super.dispatchKeyEvent(event)
                 if (pressedKind != -1) {
@@ -2304,6 +2354,20 @@ class FeedActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                val dir = if (k == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                if (panelVisible || listVisible) {
+                    // 交给面板/列表处理
+                } else if (overlayVisible) {
+                    if (isControlFocused() && currentFocus?.id == R.id.seekBar) {
+                        if (event.repeatCount == 0) startSeekHold(dir)
+                        return true
+                    }
+                } else {
+                    if (event.repeatCount == 0) startSeekHold(dir)
+                    return true
+                }
+            }
             if (panelVisible) {
                 when (k) {
                     KeyEvent.KEYCODE_BACK -> {
@@ -2468,6 +2532,7 @@ class FeedActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        stopSeekHold()
         wasPlaying = player.playWhenReady
         player.pause()
         val bvid = playingBvid.ifEmpty { items.getOrNull(currentPos)?.bvid ?: "" }
