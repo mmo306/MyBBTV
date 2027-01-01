@@ -1,0 +1,177 @@
+package com.mmo306.mybbtv.ui
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import com.mmo306.mybbtv.R
+import com.mmo306.mybbtv.coverUrl
+import com.mmo306.mybbtv.net.Api
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/** 账号 / 我的 页面（云视听小电视的账号页精简版） */
+class MineActivity : Activity() {
+
+    private data class Func(val icon: String, val label: String, val action: () -> Unit)
+
+    private lateinit var avatar: ImageView
+    private lateinit var tvName: TextView
+    private lateinit var tvInfo: TextView
+    private lateinit var btnAccount: TextView
+    private lateinit var rvFuncs: RecyclerView
+    private lateinit var funcAdapter: FuncAdapter
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var funcs = ArrayList<Func>()
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(ScreenScaler.wrap(newBase))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_mine)
+        avatar = findViewById(R.id.avatar)
+        tvName = findViewById(R.id.tvName)
+        tvInfo = findViewById(R.id.tvInfo)
+        btnAccount = findViewById(R.id.btnAccount)
+        rvFuncs = findViewById(R.id.rvFuncs)
+
+        funcAdapter = FuncAdapter { f -> f.action() }
+        rvFuncs.layoutManager = GridLayoutManager(this, 4)
+        rvFuncs.adapter = funcAdapter
+        rvFuncs.overScrollMode = View.OVER_SCROLL_NEVER
+
+        btnAccount.setOnClickListener {
+            if (Api.isLogin()) {
+                AlertDialog.Builder(this)
+                    .setTitle("退出登录")
+                    .setMessage("确定退出当前登录账号？")
+                    .setPositiveButton("退出") { _, _ -> Api.logout(); render() }
+                    .setNegativeButton("取消", null)
+                    .show()
+            } else {
+                startActivity(Intent(this, LoginActivity::class.java))
+            }
+        }
+        render()
+    }
+
+    private fun render() {
+        val logged = Api.isLogin()
+        if (logged) {
+            tvName.text = Api.loginName().ifBlank { "已登录" }
+            val info = StringBuilder()
+            val lv = Api.loginLevel()
+            if (lv.isNotBlank()) info.append("LV").append(lv).append("  ·  ")
+            if (Api.loginMid() > 0) info.append("UID ").append(Api.loginMid())
+            tvInfo.text = info.toString().ifBlank { "已登录 B站 账号" }
+            if (Api.loginFace().isNotBlank()) {
+                avatar.load(coverUrl(Api.loginFace(), "@200w_200h_1c")) { crossfade(true) }
+            }
+            btnAccount.text = "退出登录"
+        } else {
+            tvName.text = "未登录"
+            tvInfo.text = "扫码登录后可同步历史、收藏与互动"
+            avatar.setImageDrawable(null)
+            btnAccount.text = "扫码登录"
+        }
+        funcs = arrayListOf(
+            Func("设", "设置") { startActivity(Intent(this, SettingsActivity::class.java)) },
+            Func("史", "历史 / 收藏") { startActivity(Intent(this, LibraryActivity::class.java)) },
+            Func("i", "关于我们") { showAbout() },
+            if (logged) Func("退", "退出登录") {
+                AlertDialog.Builder(this)
+                    .setTitle("退出登录")
+                    .setMessage("确定退出当前登录账号？")
+                    .setPositiveButton("退出") { _, _ -> Api.logout(); render() }
+                    .setNegativeButton("取消", null)
+                    .show()
+            } else Func("登", "扫码登录") {
+                startActivity(Intent(this, LoginActivity::class.java))
+            }
+        )
+        funcAdapter.setAll(funcs)
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle("关于 MyBBTV")
+            .setMessage(
+                "版本：1.3.0\n\n" +
+                    "界面与交互参考云视听小电视；数据来自 B站 Web 端接口。\n\n" +
+                    "接口调用方式与签名逻辑参考并致谢开源项目 PiliPlus：\n" +
+                    "https://github.com/bggRGjQaUbCoE/PiliPlus\n\n" +
+                    "本应用为个人自用第三方客户端，与 B站、云视听小电视官方无关。"
+            )
+            .setPositiveButton("知道了", null)
+            .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render()
+        if (Api.isLogin()) {
+            scope.launch {
+                try {
+                    Api.refreshNav()
+                    render()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private class FuncAdapter(private val onClick: (Func) -> Unit) : RecyclerView.Adapter<FuncAdapter.VH>() {
+        private var items: List<Func> = emptyList()
+
+        fun setAll(list: List<Func>) {
+            items = ArrayList(list)
+            notifyDataSetChanged()
+        }
+
+        class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val icon: TextView = v.findViewById(R.id.icon)
+            val label: TextView = v.findViewById(R.id.label)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_mine_func, parent, false)
+            val vh = VH(v)
+            v.setOnFocusChangeListener { view, focused ->
+                val s = if (focused) 1.04f else 1f
+                view.animate().scaleX(s).scaleY(s).setDuration(110).start()
+            }
+            v.setOnClickListener { onClick(items[vh.bindingAdapterPosition]) }
+            return vh
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val f = items[position]
+            holder.icon.text = f.icon
+            holder.label.text = f.label
+        }
+
+        override fun getItemCount(): Int = items.size
+    }
+}

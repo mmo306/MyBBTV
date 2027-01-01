@@ -52,6 +52,8 @@ object Api {
     fun isLogin(): Boolean = prefs.getBoolean("isLogin", false)
     fun loginName(): String = prefs.getString("uname", "") ?: ""
     fun loginMid(): Long = prefs.getLong("mid", 0L)
+    fun loginFace(): String = prefs.getString("face", "") ?: ""
+    fun loginLevel(): String = prefs.getString("level", "") ?: ""
 
     fun logout() {
         CookieStore.clear()
@@ -132,6 +134,8 @@ object Api {
         prefs.edit()
             .putBoolean("isLogin", login)
             .putString("uname", if (login) d.str("uname") else "")
+            .putString("face", if (login) d.str("face") else "")
+            .putString("level", if (login) d.obj("level_info").int("current_level").toString() else "")
             .putLong("mid", if (login) d.long("mid") else 0L)
             .apply()
         return r
@@ -155,6 +159,7 @@ object Api {
             durationSec = parseDurationValue(j.get("duration")),
             badge = j.obj("rcmd_reason").str("content"),
             ownerName = owner.str("name"),
+            ownerMid = owner.long("mid"),
             ownerFace = fixCover(owner.str("face")),
             viewCount = stat.long("view"),
             likeCount = stat.long("like"),
@@ -193,6 +198,102 @@ object Api {
         val r = api("https://api.bilibili.com", "/x/web-interface/wbi/view", mapOf("bvid" to bvid), signed = true)
         if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "视频信息获取失败" })
         return r.obj("data")
+    }
+
+    /** 热门视频 */
+    suspend fun popular(pn: Int, ps: Int = 20): List<VideoItem> {
+        val r = api("https://api.bilibili.com", "/x/web-interface/popular", mapOf("ps" to ps.toString(), "pn" to pn.toString()))
+        return r.obj("data").arr("list").objects().map { parseVideo(it) }
+    }
+
+    /** 分区排行榜 */
+    suspend fun ranking(rid: Int): List<VideoItem> {
+        val r = api("https://api.bilibili.com", "/x/web-interface/ranking/v2", mapOf("rid" to rid.toString(), "type" to "all"))
+        return r.obj("data").arr("list").objects().map { parseVideo(it) }
+    }
+
+    /** 分区最新投稿 */
+    suspend fun newlist(rid: Int, pn: Int): List<VideoItem> {
+        val r = api(
+            "https://api.bilibili.com", "/x/web-interface/newlist",
+            mapOf("rid" to rid.toString(), "type" to "0", "ps" to "20", "pn" to pn.toString())
+        )
+        return r.obj("data").arr("archives").objects().map { parseVideo(it) }
+    }
+
+    /** 相关推荐 */
+    suspend fun related(bvid: String): List<VideoItem> {
+        val r = api("https://api.bilibili.com", "/x/web-interface/archive/related", mapOf("bvid" to bvid))
+        return r.arr("data").objects().map { parseVideo(it) }
+    }
+
+    /** 观看历史 */
+    suspend fun history(): List<VideoItem> {
+        val r = api(
+            "https://api.bilibili.com", "/x/web-interface/history/cursor",
+            mapOf("ps" to "20", "type" to "archive")
+        )
+        if (r.int("code") != 0) return emptyList()
+        return r.obj("data").arr("list").objects().map { j ->
+            val h = j.obj("history")
+            var bvid = j.str("bvid")
+            if (bvid.isEmpty()) bvid = h.str("bvid")
+            var aid = j.long("aid")
+            if (aid == 0L) aid = h.long("oid")
+            VideoItem(
+                bvid = bvid,
+                aid = aid,
+                cid = j.long("cid"),
+                title = j.str("title"),
+                cover = fixCover(j.str("cover")),
+                durationSec = j.long("duration"),
+                ownerName = j.str("author_name") + j.str("author"),
+                viewCount = j.obj("stat").long("view")
+            )
+        }
+    }
+
+    /** 收藏夹：默认收藏夹（第一个）id */
+    suspend fun favFolderId(): Long {
+        val r = api(
+            "https://api.bilibili.com", "/x/v3/fav/folder/created/list-all",
+            mapOf("up_mid" to loginMid().toString())
+        )
+        if (r.int("code") != 0) return 0L
+        return r.obj("data").arr("list").objects().firstOrNull()?.long("id") ?: 0L
+    }
+
+    /** 收藏夹内容 */
+    suspend fun favList(folderId: Long, pn: Int): List<VideoItem> {
+        val r = api(
+            "https://api.bilibili.com", "/x/v3/fav/resource/list",
+            mapOf("media_id" to folderId.toString(), "pn" to pn.toString(), "ps" to "20", "keyword" to "", "order" to "mtime", "type" to "0", "tid" to "0")
+        )
+        if (r.int("code") != 0) return emptyList()
+        return r.obj("data").arr("medias").objects().map { j ->
+            val upper = j.obj("upper")
+            VideoItem(
+                bvid = j.str("bvid"),
+                aid = j.long("id"),
+                title = j.str("title"),
+                cover = fixCover(j.str("cover")),
+                durationSec = j.long("duration"),
+                ownerName = upper.str("name"),
+                ownerMid = upper.long("mid"),
+                viewCount = j.obj("cnt_info").long("play"),
+                badge = j.str("bvid")
+            )
+        }
+    }
+
+    /** 关注 UP 主 */
+    suspend fun follow(mid: Long): Boolean {
+        val r = postForm(
+            "https://api.bilibili.com", "/x/relation/modify",
+            mapOf("fid" to mid.toString(), "act" to "1", "re_src" to "11", "csrf" to csrf())
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "关注失败" })
+        return true
     }
 
     // ---------------- search ----------------

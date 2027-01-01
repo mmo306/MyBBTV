@@ -1,13 +1,13 @@
 package com.mmo306.mybbtv.ui
 
-import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.ui.PlayerView
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.mmo306.mybbtv.R
@@ -17,7 +17,7 @@ import com.mmo306.mybbtv.formatDuration
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.player.DanmakuView
 
-/** 全屏竖向视频流单页（视频 + 可整体隐藏的控件层） */
+/** 全屏竖向视频流单页：视频 + 可整体隐藏的控件层 */
 class FeedAdapter(
     private val items: List<VideoItem>,
     private val listener: Listener? = null
@@ -28,53 +28,66 @@ class FeedAdapter(
     }
 
     companion object {
-        const val ACTION_LIKE = 0
-        const val ACTION_REPLY = 1
-        const val ACTION_COIN = 2
-        const val ACTION_FAV = 3
-        private val PINK = Color.parseColor("#FB7299")
-        private val WHITE = Color.parseColor("#FFFFFFFF")
+        const val A_FOLLOW = 0
+        const val A_LIKE = 1
+        const val A_COIN = 2
+        const val A_FAV = 3
+        const val A_DANMAKU = 4
+        const val A_ORIGINAL = 5
+        const val A_QUALITY = 6
+        const val A_SETTINGS = 7
+        const val A_RELATED = 8
     }
 
     val liked = HashSet<String>()
     val coined = HashSet<String>()
     val faved = HashSet<String>()
+    val followed = HashSet<String>()
 
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
         val poster: ImageView = view.findViewById(R.id.poster)
         val playerView: PlayerView = view.findViewById(R.id.playerView)
         val danmaku: DanmakuView = view.findViewById(R.id.danmakuView)
         val overlay: View = view.findViewById(R.id.overlay)
-        val avatar: ImageView = view.findViewById(R.id.avatar)
-        val tvOwner: TextView = view.findViewById(R.id.tvOwner)
         val tvTitle: TextView = view.findViewById(R.id.tvTitle)
         val tvMeta: TextView = view.findViewById(R.id.tvMeta)
+        val btnFollow: TextView = view.findViewById(R.id.btnFollow)
         val btnLike: TextView = view.findViewById(R.id.btnLike)
-        val btnReply: TextView = view.findViewById(R.id.btnReply)
         val btnCoin: TextView = view.findViewById(R.id.btnCoin)
         val btnFav: TextView = view.findViewById(R.id.btnFav)
-        val tvLike: TextView = view.findViewById(R.id.tvLike)
-        val tvReply: TextView = view.findViewById(R.id.tvReply)
-        val tvCoin: TextView = view.findViewById(R.id.tvCoin)
-        val tvFav: TextView = view.findViewById(R.id.tvFav)
-        val progress: ProgressBar = view.findViewById(R.id.progress)
+        val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
+        val btnPlayIcon: TextView = view.findViewById(R.id.btnPlayIcon)
+        val seekBar: SeekBar = view.findViewById(R.id.seekBar)
+        val tvTime: TextView = view.findViewById(R.id.tvTime)
+        val btnOriginal: TextView = view.findViewById(R.id.btnOriginal)
+        val btnQuality: TextView = view.findViewById(R.id.btnQuality)
+        val btnSettings: TextView = view.findViewById(R.id.btnSettings)
+        val rvRelated: RecyclerView = view.findViewById(R.id.rvRelated)
         val tvLoading: TextView = view.findViewById(R.id.tvLoading)
+        lateinit var relatedAdapter: RelatedAdapter
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_feed, parent, false)
         val vh = VH(v)
-        bindButton(vh.btnLike, 0)
-        bindButton(vh.btnReply, 1)
-        bindButton(vh.btnCoin, 2)
-        bindButton(vh.btnFav, 3)
+        bindButton(vh.btnFollow, A_FOLLOW)
+        bindButton(vh.btnLike, A_LIKE)
+        bindButton(vh.btnCoin, A_COIN)
+        bindButton(vh.btnFav, A_FAV)
+        bindButton(vh.btnDanmaku, A_DANMAKU)
+        bindButton(vh.btnOriginal, A_ORIGINAL)
+        bindButton(vh.btnQuality, A_QUALITY)
+        bindButton(vh.btnSettings, A_SETTINGS)
+        vh.relatedAdapter = RelatedAdapter { idx -> listener?.onAction(A_RELATED, idx) }
+        vh.rvRelated.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
+        vh.rvRelated.adapter = vh.relatedAdapter
         return vh
     }
 
     private fun bindButton(btn: TextView, kind: Int) {
         btn.setOnFocusChangeListener { view, focused ->
-            val s = if (focused) 1.15f else 1f
-            view.animate().scaleX(s).scaleY(s).setDuration(120).start()
+            val s = if (focused) 1.12f else 1f
+            view.animate().scaleX(s).scaleY(s).setDuration(110).start()
         }
         btn.setOnClickListener {
             listener?.onAction(kind, (btn.tag as? Int) ?: 0)
@@ -86,45 +99,74 @@ class FeedAdapter(
         holder.playerView.player = null
         holder.danmaku.clear()
         holder.overlay.visibility = View.GONE
-        holder.progress.progress = 0
+        holder.seekBar.progress = 0
         holder.tvLoading.visibility = View.GONE
         holder.poster.visibility = View.VISIBLE
+        holder.relatedAdapter.setAll(emptyList())
+        holder.rvRelated.visibility = View.GONE
+        holder.btnFollow.tag = position
         holder.btnLike.tag = position
-        holder.btnReply.tag = position
         holder.btnCoin.tag = position
         holder.btnFav.tag = position
+        holder.btnDanmaku.tag = position
+        holder.btnOriginal.tag = position
+        holder.btnQuality.tag = position
+        holder.btnSettings.tag = position
         bindInfo(holder, item)
     }
 
     fun bindInfo(holder: VH, item: VideoItem) {
         val bvid = item.bvid
         holder.poster.load(coverUrl(item.cover, "@960w_540h_1c")) { crossfade(true) }
-        holder.tvOwner.text = "@" + item.ownerName.ifBlank { "UP主" }
         holder.tvTitle.text = item.title
         val meta = ArrayList<String>()
+        meta.add("@" + item.ownerName.ifBlank { "UP主" })
         if (item.viewCount > 0) meta.add(formatCount(item.viewCount) + "播放")
         if (item.danmakuCount > 0) meta.add(formatCount(item.danmakuCount) + "弹幕")
-        if (item.durationSec > 0) meta.add(formatDuration(item.durationSec))
         holder.tvMeta.text = meta.joinToString(" · ")
-        if (item.ownerFace.isNotBlank()) {
-            holder.avatar.load(coverUrl(item.ownerFace, "@120w_120h_1c")) { crossfade(true) }
-        }
-        val isLiked = liked.contains(bvid)
-        val isCoined = coined.contains(bvid)
-        val isFaved = faved.contains(bvid)
-        holder.btnLike.isSelected = isLiked
-        holder.btnCoin.isSelected = isCoined
-        holder.btnFav.isSelected = isFaved
-        holder.tvLike.text = stat(item.likeCount + if (isLiked) 0 else 0)
-        holder.tvReply.text = stat(item.replyCount)
-        holder.tvCoin.text = stat(item.coinCount)
-        holder.tvFav.text = stat(item.favCount)
-        holder.tvLike.setTextColor(if (isLiked) PINK else WHITE)
-        holder.tvCoin.setTextColor(if (isCoined) PINK else WHITE)
-        holder.tvFav.setTextColor(if (isFaved) PINK else WHITE)
+        holder.btnLike.isSelected = liked.contains(bvid)
+        holder.btnCoin.isSelected = coined.contains(bvid)
+        holder.btnFav.isSelected = faved.contains(bvid)
+        holder.btnFollow.isSelected = followed.contains(bvid)
     }
 
-    private fun stat(n: Long): String = if (n <= 0L) "0" else formatCount(n)
+    override fun getItemCount(): Int = items.size
+}
+
+/** 全屏底部相关推荐缩略图 */
+class RelatedAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<RelatedAdapter.VH>() {
+
+    val items = ArrayList<VideoItem>()
+
+    class VH(val view: View) : RecyclerView.ViewHolder(view) {
+        val cover: ImageView = view.findViewById(R.id.cover)
+        val dur: TextView = view.findViewById(R.id.dur)
+    }
+
+    fun setAll(list: List<VideoItem>) {
+        items.clear()
+        items.addAll(list)
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_related, parent, false)
+        val vh = VH(v)
+        v.setOnFocusChangeListener { view, focused ->
+            view.isSelected = focused
+            val s = if (focused) 1.08f else 1f
+            view.animate().scaleX(s).scaleY(s).setDuration(110).start()
+            view.translationZ = if (focused) 10f else 0f
+        }
+        v.setOnClickListener { onClick(vh.bindingAdapterPosition) }
+        return vh
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = items[position]
+        holder.cover.load(coverUrl(item.cover, "@360w_200h_1c")) { crossfade(true) }
+        holder.dur.text = if (item.durationSec > 0) formatDuration(item.durationSec) else ""
+    }
 
     override fun getItemCount(): Int = items.size
 }

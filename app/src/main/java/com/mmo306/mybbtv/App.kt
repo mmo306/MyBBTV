@@ -10,6 +10,7 @@ class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Api.init(this)
+        Prefs.init(this)
     }
 
     override fun newImageLoader(): ImageLoader =

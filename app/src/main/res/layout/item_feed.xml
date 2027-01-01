@@ -32,107 +32,28 @@
             android:layout_height="match_parent"
             android:background="@drawable/bg_feed_scrim" />
 
-        <FrameLayout
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="22dp"
-            android:background="@drawable/bg_avatar"
-            android:clipToOutline="true">
-
-            <ImageView
-                android:id="@+id/avatar"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="centerCrop" />
-        </FrameLayout>
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end|center_vertical"
-            android:layout_marginEnd="24dp"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/btnLike"
-                style="@style/FeedAction"
-                android:text="赞" />
-
-            <TextView
-                android:id="@+id/tvLike"
-                style="@style/FeedCount"
-                android:text="0" />
-
-            <TextView
-                android:id="@+id/btnReply"
-                style="@style/FeedAction"
-                android:layout_marginTop="12dp"
-                android:text="评" />
-
-            <TextView
-                android:id="@+id/tvReply"
-                style="@style/FeedCount"
-                android:text="0" />
-
-            <TextView
-                android:id="@+id/btnCoin"
-                style="@style/FeedAction"
-                android:layout_marginTop="12dp"
-                android:text="币" />
-
-            <TextView
-                android:id="@+id/tvCoin"
-                style="@style/FeedCount"
-                android:text="0" />
-
-            <TextView
-                android:id="@+id/btnFav"
-                style="@style/FeedAction"
-                android:layout_marginTop="12dp"
-                android:text="藏" />
-
-            <TextView
-                android:id="@+id/tvFav"
-                style="@style/FeedCount"
-                android:text="0" />
-        </LinearLayout>
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="bottom|start"
-            android:layout_marginStart="32dp"
-            android:layout_marginEnd="130dp"
-            android:layout_marginBottom="32dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="30dp"
+            android:layout_marginTop="22dp"
+            android:layout_marginEnd="240dp"
             android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvOwner"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:shadowColor="#99000000"
-                android:shadowDy="2"
-                android:shadowRadius="4"
-                android:text="@UP主"
-                android:textColor="#FFFFFFFF"
-                android:textSize="18sp"
-                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
                 android:ellipsize="end"
-                android:lineSpacingExtra="3dp"
+                android:lineSpacingExtra="2dp"
                 android:maxLines="2"
                 android:shadowColor="#99000000"
                 android:shadowDy="2"
                 android:shadowRadius="4"
                 android:textColor="#FFFFFFFF"
-                android:textSize="20sp" />
+                android:textSize="23sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tvMeta"
@@ -146,16 +67,126 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="3dp"
+            android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:focusable="false"
-            android:max="1000"
-            android:progressBackgroundTint="#33FFFFFF"
-            android:progressTint="@color/pink" />
+            android:orientation="vertical"
+            android:paddingStart="26dp"
+            android:paddingEnd="26dp"
+            android:paddingBottom="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnFollow"
+                    style="@style/CircleBtn"
+                    android:text="+" />
+
+                <TextView
+                    android:id="@+id/btnLike"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="14dp"
+                    android:text="赞" />
+
+                <TextView
+                    android:id="@+id/btnCoin"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="14dp"
+                    android:text="币" />
+
+                <TextView
+                    android:id="@+id/btnFav"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="14dp"
+                    android:text="藏" />
+
+                <TextView
+                    android:id="@+id/btnDanmaku"
+                    style="@style/CircleBtn"
+                    android:layout_marginStart="14dp"
+                    android:text="弹" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnPlayIcon"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:focusable="false"
+                    android:text="▶"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="16sp" />
+
+                <SeekBar
+                    android:id="@+id/seekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:focusable="false"
+                    android:max="1000"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:progressBackgroundTint="#55FFFFFF"
+                    android:progressTint="@color/pink"
+                    android:splitTrack="false"
+                    android:thumb="@drawable/seek_thumb" />
+
+                <TextView
+                    android:id="@+id/tvTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0:00 / 0:00"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="15sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnOriginal"
+                    style="@style/Pill"
+                    android:text="看原片" />
+
+                <TextView
+                    android:id="@+id/btnQuality"
+                    style="@style/Pill"
+                    android:layout_marginStart="12dp"
+                    android:text="1080P 高清" />
+
+                <TextView
+                    android:id="@+id/btnSettings"
+                    style="@style/Pill"
+                    android:layout_marginStart="12dp"
+                    android:text="设置" />
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvRelated"
+                android:layout_width="match_parent"
+                android:layout_height="84dp"
+                android:layout_marginTop="10dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:overScrollMode="never" />
+        </LinearLayout>
     </FrameLayout>
 
     <TextView

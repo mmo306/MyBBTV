@@ -11,8 +11,8 @@
     android:padding="8dp">
 
     <FrameLayout
-        android:layout_width="104dp"
-        android:layout_height="59dp"
+        android:layout_width="150dp"
+        android:layout_height="84dp"
         android:background="@drawable/bg_cover"
         android:clipToOutline="true">
 
@@ -52,7 +52,7 @@
             android:lineSpacingExtra="2dp"
             android:maxLines="2"
             android:textColor="@color/text"
-            android:textSize="14sp" />
+            android:textSize="16sp" />
 
         <TextView
             android:id="@+id/meta"
@@ -62,6 +62,6 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/text_dim"
-            android:textSize="11sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

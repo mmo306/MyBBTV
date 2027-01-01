@@ -34,6 +34,7 @@ class ListAdapter(
             view.isSelected = focused
             val s = if (focused) 1.02f else 1f
             view.animate().scaleX(s).scaleY(s).setDuration(110).start()
+            vh.title.setTextColor(if (focused) android.graphics.Color.parseColor("#FB7299") else android.graphics.Color.parseColor("#FFF1F2F3"))
             if (focused) onFocus(vh.bindingAdapterPosition)
         }
         v.setOnClickListener { onClick(vh.bindingAdapterPosition) }

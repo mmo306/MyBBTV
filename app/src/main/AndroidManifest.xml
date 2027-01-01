@@ -33,6 +33,18 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".ui.MineActivity"
+            android:screenOrientation="landscape" />
+
+        <activity
+            android:name=".ui.LibraryActivity"
+            android:screenOrientation="landscape" />
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".ui.LoginActivity"
             android:screenOrientation="landscape" />
 

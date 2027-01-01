@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
+import kotlin.math.max
 
 class DanmakuView @JvmOverloads constructor(
     context: Context,
@@ -21,12 +22,27 @@ class DanmakuView @JvmOverloads constructor(
     )
 
     private val lines = ArrayList<Line>()
+    private var source: List<Danmaku> = emptyList()
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val density = resources.displayMetrics.density
     private val durationMs = 9000L
-    private val laneCount = 12
+    private var laneCount = 0
+
+    /** 弹幕显示区域占视图高度比例，默认 0.2（屏幕五分之一） */
+    var areaRatio: Float = 0.2f
+        set(value) {
+            field = value.coerceIn(0.05f, 1f)
+            buildLines()
+        }
+
+    /** 彩色弹幕开关 */
+    var colorful: Boolean = true
+        set(value) {
+            field = value
+            invalidate()
+        }
 
     var positionProvider: () -> Long = { 0L }
     var playing: Boolean = true
@@ -51,32 +67,54 @@ class DanmakuView @JvmOverloads constructor(
 
     val isEmpty: Boolean get() = lines.isEmpty()
 
+    fun setTextSizeSp(sp: Float) {
+        val ts = sp * resources.displayMetrics.scaledDensity
+        fillPaint.textSize = ts
+        strokePaint.textSize = ts
+        buildLines()
+        invalidate()
+    }
+
     fun setDanmaku(list: List<Danmaku>) {
-        lines.clear()
-        if (list.isNotEmpty()) {
-            val freeAt = LongArray(laneCount) { -1L }
-            val sorted = list.sortedBy { it.timeMs }
-            for (d in sorted) {
-                if (d.mode == 4 || d.mode == 5) continue
-                val w = fillPaint.measureText(d.text)
-                var lane = -1
-                for (i in 0 until laneCount) {
-                    if (freeAt[i] <= d.timeMs) {
-                        lane = i
-                        break
-                    }
-                }
-                if (lane < 0) continue
-                freeAt[lane] = d.timeMs + durationMs + 400
-                lines.add(Line(d.text, d.timeMs, d.color, lane, w))
-            }
-        }
+        source = list
+        buildLines()
         invalidate()
     }
 
     fun clear() {
+        source = emptyList()
         lines.clear()
         invalidate()
+    }
+
+    private fun buildLines() {
+        lines.clear()
+        if (source.isEmpty() || height <= 0 || width <= 0) return
+        val ts = fillPaint.textSize
+        val lh = ts * 1.45f
+        val area = height * areaRatio
+        laneCount = max(1, (area / lh).toInt())
+        val freeAt = LongArray(laneCount) { -1L }
+        val sorted = source.sortedBy { it.timeMs }
+        for (d in sorted) {
+            if (d.mode == 4 || d.mode == 5) continue
+            val w = fillPaint.measureText(d.text)
+            var lane = -1
+            for (i in 0 until laneCount) {
+                if (freeAt[i] <= d.timeMs) {
+                    lane = i
+                    break
+                }
+            }
+            if (lane < 0) continue
+            freeAt[lane] = d.timeMs + durationMs + 400
+            lines.add(Line(d.text, d.timeMs, d.color, lane, w))
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        buildLines()
     }
 
     override fun onAttachedToWindow() {
@@ -99,15 +137,18 @@ class DanmakuView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
         val now = positionProvider()
         val dur = durationMs.toFloat()
-        val top = h * 0.045f
-        val lh = fillPaint.textSize * 1.45f
+        val ts = fillPaint.textSize
+        val lh = ts * 1.45f
+        val top = h * 0.03f
+        val areaBottom = h * areaRatio
         for (l in lines) {
             val t = now - l.timeMs
             if (t < 0 || t > durationMs) continue
+            val y = top + l.lane * lh + ts
+            if (y > areaBottom + ts) continue
             val x = w - t * (w + l.width) / dur
-            val y = top + l.lane * lh + fillPaint.textSize
             canvas.drawText(l.text, x, y, strokePaint)
-            fillPaint.color = 0xE6000000.toInt() or (l.color and 0xFFFFFF)
+            fillPaint.color = if (colorful) (0xE6000000.toInt() or (l.color and 0xFFFFFF)) else 0xE6FFFFFF.toInt()
             canvas.drawText(l.text, x, y, fillPaint)
         }
     }

@@ -12,6 +12,7 @@ data class VideoItem(
     val durationSec: Long = 0,
     val badge: String = "",
     val ownerName: String = "",
+    val ownerMid: Long = 0,
     val ownerFace: String = "",
     val likeCount: Long = 0,
     val replyCount: Long = 0,

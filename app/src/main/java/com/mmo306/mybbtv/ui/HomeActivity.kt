@@ -2,22 +2,33 @@ package com.mmo306.mybbtv.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.R
-import com.mmo306.mybbtv.coverUrl
+import com.mmo306.mybbtv.formatCount
 import com.mmo306.mybbtv.model.PlayData
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
@@ -36,28 +47,48 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 /**
- * 首页 = 视频列表（右侧）+ 自动播放预览（左侧）。
- * 打开即加载推荐列表并自动播放当前聚焦的视频；按 OK 进入全屏播放。
+ * 首页（云视听小电视布局）：顶部搜索/历史收藏/账号 + 频道标签 + 左侧视频列表 + 右侧自动播放预览。
  */
 class HomeActivity : Activity() {
 
+    private data class Tab(val name: String, val type: Int, val arg: Int = 0)
+
     companion object {
-        private val QN_NAME = mapOf(
-            127 to "自动", 120 to "4K", 80 to "1080P", 64 to "720P", 32 to "480P", 16 to "360P"
-        )
+        private const val T_RCMD = 0
+        private const val T_POPULAR = 1
+        private const val T_AREA = 2
     }
+
+    private val tabs = listOf(
+        Tab("推荐", T_RCMD),
+        Tab("热门", T_POPULAR),
+        Tab("动画", T_AREA, 1),
+        Tab("游戏", T_AREA, 4),
+        Tab("音乐", T_AREA, 3),
+        Tab("舞蹈", T_AREA, 129),
+        Tab("知识", T_AREA, 36),
+        Tab("科技", T_AREA, 188),
+        Tab("生活", T_AREA, 160),
+        Tab("美食", T_AREA, 211),
+        Tab("动物圈", T_AREA, 217),
+        Tab("鬼畜", T_AREA, 119),
+        Tab("时尚", T_AREA, 155),
+        Tab("娱乐", T_AREA, 5),
+        Tab("影视", T_AREA, 181),
+        Tab("资讯", T_AREA, 202)
+    )
 
     private data class CachedPlay(val data: PlayData, val cid: Long)
 
     private lateinit var rvList: RecyclerView
     private lateinit var listAdapter: ListAdapter
-    private lateinit var previewPlayerView: androidx.media3.ui.PlayerView
-    private lateinit var previewPoster: android.widget.ImageView
+    private lateinit var previewPlayerView: PlayerView
+    private lateinit var previewPoster: ImageView
     private lateinit var pvLoading: TextView
-    private lateinit var pvTitle: TextView
-    private lateinit var pvOwner: TextView
-    private lateinit var tvListStatus: TextView
-    private lateinit var btnAccount: TextView
+    private lateinit var tvPreviewLike: TextView
+    private lateinit var tabScroll: HorizontalScrollView
+    private lateinit var tabContainer: LinearLayout
+    private val tabBoxes = ArrayList<Pair<TextView, View>>()
 
     private lateinit var player: ExoPlayer
     private val items = ArrayList<VideoItem>()
@@ -65,17 +96,22 @@ class HomeActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val playCache = LinkedHashMap<String, CachedPlay>()
 
+    private var currentTab = 0
     private var freshIdx = 1
+    private var pn = 1
     private var loadingMore = false
     private var noMore = false
     private var previewPos = -1
+    private var job: Job? = null
     private var playJob: Job? = null
     private var detailJob: Job? = null
-    private var qnPref = 127
+    private var moreJob: Job? = null
     private var usingDurl = false
     private var wasPlaying = false
-    private var wasLoggedIn = false
-    private var firstFocusDone = false
+    private var autoPlaying = false
+
+    private val pink = Color.parseColor("#FB7299")
+    private val tabDim = Color.parseColor("#B3B8BF")
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(ScreenScaler.wrap(newBase))
@@ -86,17 +122,26 @@ class HomeActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_home)
 
-        qnPref = getSharedPreferences("app", MODE_PRIVATE).getInt("qn", 127)
-        wasLoggedIn = Api.isLogin()
-
         rvList = findViewById(R.id.rvList)
         previewPlayerView = findViewById(R.id.previewPlayer)
         previewPoster = findViewById(R.id.previewPoster)
         pvLoading = findViewById(R.id.pvLoading)
-        pvTitle = findViewById(R.id.pvTitle)
-        pvOwner = findViewById(R.id.pvOwner)
-        tvListStatus = findViewById(R.id.tvListStatus)
-        btnAccount = findViewById(R.id.btnAccount)
+        tvPreviewLike = findViewById(R.id.tvPreviewLike)
+        tabScroll = findViewById(R.id.tabScroll)
+        tabContainer = findViewById(R.id.tabContainer)
+
+        findViewById<TextView>(R.id.btnSearch).setOnClickListener {
+            startActivity(Intent(this, SearchActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnLibrary).setOnClickListener {
+            startActivity(Intent(this, LibraryActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnAccount).setOnClickListener {
+            startActivity(Intent(this, MineActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnOriginal).setOnClickListener {
+            items.getOrNull(previewPos)?.let { openOriginal(it) }
+        }
 
         player = ExoPlayer.Builder(this).build()
         previewPlayerView.player = player
@@ -112,7 +157,7 @@ class HomeActivity : Activity() {
                         pvLoading.visibility = View.VISIBLE
                         pvLoading.text = "缓冲中…"
                     }
-                    Player.STATE_ENDED -> focusNext()
+                    Player.STATE_ENDED -> if (Prefs.autoNext) focusNext()
                 }
             }
 
@@ -137,61 +182,104 @@ class HomeActivity : Activity() {
             }
         })
 
-        findViewById<TextView>(R.id.btnSearch).setOnClickListener {
-            startActivity(Intent(this, SearchActivity::class.java))
-        }
-        btnAccount.setOnClickListener { onAccountClick() }
-
-        loadFirst()
+        buildTabs()
+        selectTab(0)
     }
 
-    private fun loadFirst() {
-        tvListStatus.text = "加载中…"
-        scope.launch {
+    // ---------------- 标签栏 ----------------
+
+    private fun buildTabs() {
+        tabs.forEachIndexed { i, tab ->
+            val tv = TextView(this)
+            tv.text = tab.name
+            tv.textSize = 17f
+            tv.gravity = Gravity.CENTER
+            tv.isFocusable = true
+            tv.isFocusableInTouchMode = true
+            tv.setPadding(dp(11), dp(6), dp(11), dp(4))
+            tv.setOnClickListener { selectTab(i) }
+            tv.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    tabScroll.post { tabScroll.smoothScrollTo((v.left - dp(120)).coerceAtLeast(0), 0) }
+                }
+            }
+            val underline = View(this)
+            underline.layoutParams = LinearLayout.LayoutParams(dp(26), dp(3))
+            underline.setBackgroundColor(pink)
+            underline.visibility = if (i == 0) View.VISIBLE else View.INVISIBLE
+
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            box.gravity = Gravity.CENTER_HORIZONTAL
+            box.addView(tv)
+            box.addView(underline)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
+            lp.gravity = Gravity.CENTER_VERTICAL
+            tabContainer.addView(box, lp)
+            tabBoxes.add(Pair(tv, underline))
+        }
+    }
+
+    private fun selectTab(index: Int) {
+        currentTab = index
+        tabBoxes.forEachIndexed { i, (tv, underline) ->
+            val sel = i == index
+            tv.isSelected = sel
+            tv.setTextColor(if (sel) pink else tabDim)
+            tv.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL)
+            underline.visibility = if (sel) View.VISIBLE else View.INVISIBLE
+        }
+        job?.cancel()
+        moreJob?.cancel()
+        playJob?.cancel()
+        items.clear()
+        listAdapter.notifyDataSetChanged()
+        pn = 1
+        freshIdx = 1
+        loadingMore = false
+        noMore = false
+        previewPos = -1
+        pvLoading.visibility = View.VISIBLE
+        pvLoading.text = "加载中…"
+        val tab = tabs[index]
+        job = scope.launch {
             try {
-                val list = Api.feedRcmd(freshIdx++)
+                val list = when (tab.type) {
+                    T_RCMD -> Api.feedRcmd(freshIdx++, Prefs.pageSize)
+                    T_POPULAR -> Api.popular(pn++, 20)
+                    else -> {
+                        pn = 1
+                        Api.ranking(tab.arg)
+                    }
+                }
                 if (list.isEmpty()) {
-                    tvListStatus.text = "暂无推荐内容"
+                    pvLoading.visibility = View.VISIBLE
+                    pvLoading.text = "暂无内容"
                     return@launch
                 }
-                items.addAll(list)
-                listAdapter.notifyDataSetChanged()
-                tvListStatus.text = ""
+                listAdapter.addAll(list)
                 focusItem(0)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                tvListStatus.text = "加载失败：${e.message ?: "网络异常"}"
-            }
-        }
-    }
-
-    private fun focusItem(pos: Int) {
-        if (pos < 0 || pos >= items.size) return
-        rvList.post {
-            rvList.scrollToPosition(pos)
-            rvList.post {
-                val vh = rvList.findViewHolderForAdapterPosition(pos)
-                if (vh != null) {
-                    vh.itemView.requestFocus()
-                } else if (!firstFocusDone) {
-                    rvList.postDelayed({ focusItem(pos) }, 200)
-                }
+                pvLoading.visibility = View.VISIBLE
+                pvLoading.text = "加载失败：${e.message ?: "网络异常"}"
             }
         }
     }
 
     private fun loadMore() {
-        if (loadingMore || noMore) return
+        if (loadingMore || noMore || items.isEmpty()) return
+        val tab = tabs[currentTab]
         loadingMore = true
-        scope.launch {
+        moreJob = scope.launch {
             try {
-                val list = Api.feedRcmd(freshIdx++)
-                if (list.isEmpty()) {
-                    noMore = true
-                } else {
-                    listAdapter.addAll(list)
+                val list = when (tab.type) {
+                    T_RCMD -> Api.feedRcmd(freshIdx++, Prefs.pageSize)
+                    T_POPULAR -> Api.popular(pn++, 20)
+                    else -> Api.newlist(tab.arg, pn++)
                 }
+                if (list.isEmpty()) noMore = true else listAdapter.addAll(list)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -202,15 +290,23 @@ class HomeActivity : Activity() {
         }
     }
 
-    // ---------------- 预览播放 ----------------
+    private fun focusItem(pos: Int) {
+        if (pos < 0 || pos >= items.size) return
+        rvList.post {
+            rvList.scrollToPosition(pos)
+            rvList.postDelayed({
+                rvList.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus()
+            }, 120)
+        }
+    }
+
+    // ---------------- 预览 ----------------
 
     private fun onItemFocused(pos: Int) {
         if (pos < 0 || pos >= items.size) return
-        firstFocusDone = true
         previewPos = pos
         val item = items[pos]
-        pvTitle.text = item.title
-        pvOwner.text = "@" + item.ownerName.ifBlank { "UP主" }
+        tvPreviewLike.text = if (item.likeCount > 0) "♥ " + formatCount(item.likeCount) else ""
         playPreview(item)
         if (pos >= items.size - 3) loadMore()
         loadPreviewDetail(pos, item.bvid)
@@ -238,13 +334,12 @@ class HomeActivity : Activity() {
                         cid = d.arr("pages").objects().firstOrNull()?.long("cid") ?: 0L
                     }
                     if (cid <= 0L) throw IOException("没有可播放的分P")
-                    data = Api.play(item.bvid, cid, qnPref, forceDurl)
+                    data = Api.play(item.bvid, cid, Prefs.qn, forceDurl)
                 }
                 usingDurl = data.dash == null
                 if (items.getOrNull(previewPos)?.bvid == item.bvid && item.cid != cid) {
                     items[previewPos] = item.copy(cid = cid)
                 }
-                // 只保留最近 3 条缓存
                 if (!forceDurl) {
                     playCache[item.bvid] = CachedPlay(data, cid)
                     while (playCache.size > 3) playCache.remove(playCache.keys.first())
@@ -255,12 +350,7 @@ class HomeActivity : Activity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!forceDurl) {
-                    playPreview(item, true)
-                } else {
-                    pvLoading.visibility = View.VISIBLE
-                    pvLoading.text = "加载失败：${e.message ?: "网络异常"}"
-                }
+                if (!forceDurl) playPreview(item, true) else showPreviewErrorMsg(e)
             }
         }
     }
@@ -268,6 +358,11 @@ class HomeActivity : Activity() {
     private fun showPreviewError(error: PlaybackException) {
         pvLoading.visibility = View.VISIBLE
         pvLoading.text = "播放失败：${error.errorCodeName}"
+    }
+
+    private fun showPreviewErrorMsg(e: Exception) {
+        pvLoading.visibility = View.VISIBLE
+        pvLoading.text = "加载失败：${e.message ?: "网络异常"}"
     }
 
     private fun focusNext() {
@@ -295,16 +390,14 @@ class HomeActivity : Activity() {
                 val cur = items[pos]
                 items[pos] = cur.copy(
                     ownerName = owner.str("name").ifEmpty { cur.ownerName },
+                    ownerMid = owner.long("mid").let { if (it > 0) it else cur.ownerMid },
                     likeCount = stat.long("like").let { if (it > 0) it else cur.likeCount },
-                    replyCount = stat.long("reply").let { if (it > 0) it else cur.replyCount },
-                    coinCount = stat.long("coin").let { if (it > 0) it else cur.coinCount },
-                    favCount = stat.long("favorite").let { if (it > 0) it else cur.favCount },
                     danmakuCount = stat.long("danmaku").let { if (it > 0) it else cur.danmakuCount },
                     viewCount = stat.long("view").let { if (it > 0) it else cur.viewCount }
                 )
                 listAdapter.notifyItemChanged(pos)
                 if (previewPos == pos) {
-                    pvOwner.text = "@" + items[pos].ownerName
+                    tvPreviewLike.text = if (items[pos].likeCount > 0) "♥ " + formatCount(items[pos].likeCount) else ""
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -317,42 +410,29 @@ class HomeActivity : Activity() {
 
     private fun openFullscreen(pos: Int) {
         if (items.isEmpty()) return
-        FeedActivity.start(this, items, pos.coerceIn(0, items.size - 1), "推荐")
+        FeedActivity.start(this, items, pos.coerceIn(0, items.size - 1), tabs[currentTab].name)
     }
 
-    private fun onAccountClick() {
-        if (Api.isLogin()) {
-            AlertDialog.Builder(this)
-                .setTitle("账号：" + Api.loginName())
-                .setItems(arrayOf("搜索视频", "退出登录")) { _, which ->
-                    if (which == 0) {
-                        startActivity(Intent(this, SearchActivity::class.java))
-                    } else {
-                        Api.logout()
-                        updateAccountLabel()
-                    }
-                }
-                .show()
-        } else {
-            startActivity(Intent(this, LoginActivity::class.java))
+    private fun openOriginal(item: VideoItem) {
+        val url = "https://www.bilibili.com/video/" + item.bvid
+        try {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("bilibili", url))
+        } catch (_: Exception) {
         }
-    }
-
-    private fun updateAccountLabel() {
-        if (Api.isLogin()) {
-            val name = Api.loginName()
-            btnAccount.text = if (name.length > 6) name.substring(0, 6) else name.ifBlank { "我的" }
-        } else {
-            btnAccount.text = "登录"
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            AlertDialog.Builder(this).setTitle("原片链接").setMessage(url).setPositiveButton("知道了", null).show()
         }
     }
 
     private fun showMenu() {
         val logged = Api.isLogin()
         val opts = arrayOf(
-            if (logged) "退出登录（${Api.loginName()}）" else "扫码登录 B站 账号",
-            "搜索视频",
-            "清晰度上限：" + (QN_NAME[qnPref] ?: qnPref.toString()),
+            if (logged) "账号中心（${Api.loginName()}）" else "扫码登录 B站 账号",
+            "历史 / 收藏",
+            "设置",
             "刷新列表",
             "退出应用"
         )
@@ -360,51 +440,17 @@ class HomeActivity : Activity() {
             .setTitle("更多")
             .setItems(opts) { _, which ->
                 when (which) {
-                    0 -> if (logged) {
-                        Api.logout()
-                        updateAccountLabel()
-                    } else {
-                        startActivity(Intent(this, LoginActivity::class.java))
-                    }
-                    1 -> startActivity(Intent(this, SearchActivity::class.java))
-                    2 -> showQnMenu()
-                    3 -> refreshList()
+                    0 -> startActivity(Intent(this, if (logged) MineActivity::class.java else LoginActivity::class.java))
+                    1 -> startActivity(Intent(this, LibraryActivity::class.java))
+                    2 -> startActivity(Intent(this, SettingsActivity::class.java))
+                    3 -> selectTab(currentTab)
                     4 -> finish()
                 }
             }
             .show()
     }
 
-    private fun showQnMenu() {
-        val values = intArrayOf(127, 120, 80, 64, 32, 16)
-        val labels = values.map { QN_NAME[it] ?: it.toString() }.toTypedArray()
-        var cur = values.indexOfFirst { it == qnPref }
-        if (cur < 0) cur = 0
-        AlertDialog.Builder(this)
-            .setTitle("清晰度上限")
-            .setSingleChoiceItems(labels, cur) { d, which ->
-                d.dismiss()
-                qnPref = values[which]
-                getSharedPreferences("app", MODE_PRIVATE).edit().putInt("qn", qnPref).apply()
-                playCache.clear()
-                items.getOrNull(previewPos)?.let { playPreview(it) }
-            }
-            .show()
-    }
-
-    private fun refreshList() {
-        playJob?.cancel()
-        items.clear()
-        listAdapter.notifyDataSetChanged()
-        freshIdx = 1
-        noMore = false
-        loadingMore = false
-        previewPos = -1
-        playCache.clear()
-        player.stop()
-        tvListStatus.text = ""
-        loadFirst()
-    }
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -425,16 +471,13 @@ class HomeActivity : Activity() {
     override fun onPause() {
         super.onPause()
         wasPlaying = player.playWhenReady
+        autoPlaying = player.isPlaying
         player.pause()
     }
 
     override fun onResume() {
         super.onResume()
-        updateAccountLabel()
         if (wasPlaying) player.play()
-        if (wasLoggedIn != Api.isLogin()) {
-            wasLoggedIn = Api.isLogin()
-        }
     }
 
     override fun onDestroy() {

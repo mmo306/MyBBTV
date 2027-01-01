@@ -2,30 +2,36 @@ package com.mmo306.mybbtv.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
+import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.R
+import com.mmo306.mybbtv.formatDuration
 import com.mmo306.mybbtv.model.PlayData
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
 import com.mmo306.mybbtv.net.arr
-import com.mmo306.mybbtv.net.int
 import com.mmo306.mybbtv.net.long
 import com.mmo306.mybbtv.net.obj
 import com.mmo306.mybbtv.net.objects
@@ -41,9 +47,8 @@ import java.io.IOException
 
 /**
  * 全屏播放（云视听小电视式）：
- * 控件层（标题、进度条、点赞等）默认隐藏，按任意键短暂显示；
- * 菜单键唤起控件并把焦点移到「赞」，上下键在 赞/评/币/藏 间移动；
- * 长按 OK 一键三连；上下键切换视频；返回键回到侧边列表。
+ * 控件层默认隐藏，按菜单键唤起并聚焦「赞」；
+ * 长按 OK 一键三连；上下键切换视频；返回键回到列表。
  */
 class FeedActivity : Activity() {
 
@@ -55,6 +60,10 @@ class FeedActivity : Activity() {
         private val QN_NAME = mapOf(
             127 to "自动", 126 to "杜比", 125 to "HDR", 120 to "4K", 116 to "1080P60",
             112 to "1080P+", 80 to "1080P", 64 to "720P", 32 to "480P", 16 to "360P"
+        )
+        private val QN_DESC = mapOf(
+            127 to "自动", 120 to "4K 超清", 80 to "1080P 高清", 64 to "720P 高清",
+            32 to "480P 清晰", 16 to "360P 流畅"
         )
 
         fun start(ctx: Context, items: List<VideoItem>? = null, index: Int = 0, title: String = "") {
@@ -80,6 +89,7 @@ class FeedActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val playCache = LinkedHashMap<String, CachedPlay>()
     private val preloading = HashSet<String>()
+    private val folderIds = HashMap<String, Long>()
 
     private var freshIdx = 1
     private var loadingMore = false
@@ -90,8 +100,7 @@ class FeedActivity : Activity() {
     private var dmJob: Job? = null
     private var detailJob: Job? = null
     private var stateJob: Job? = null
-    private var qnPref = 127
-    private var danmakuOn = true
+    private var relatedJob: Job? = null
     private var dmCid = -1L
     private var curDurMs = 0L
     private var usingDurl = false
@@ -100,22 +109,30 @@ class FeedActivity : Activity() {
     private var overlayVisible = false
     private var okLongFired = false
     private var wasLoggedIn = false
+    private var snapQn = -1
+    private var snapArea = -1
+    private var snapColor = false
+    private var snapSize = -1
+    private var snapFill = false
+    private var snapDanmaku = false
 
     private val ticker = object : Runnable {
         override fun run() {
             val h = activeHolder()
             val dur = player.duration
-            if (h != null && dur > 0) {
-                h.progress.progress = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
+            if (h != null) {
+                if (dur > 0) {
+                    h.seekBar.progress = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
+                    h.tvTime.text = formatDuration(player.currentPosition / 1000) + " / " + formatDuration(dur / 1000)
+                }
+                h.btnPlayIcon.text = if (player.isPlaying) "❚❚" else "▶"
             }
             handler.postDelayed(this, 500)
         }
     }
 
     private val hintTask = Runnable { tvHint.visibility = View.GONE }
-
     private val hideOverlayTask = Runnable { hideOverlay() }
-
     private val longPressTask = Runnable {
         okLongFired = true
         tripleAll()
@@ -132,10 +149,6 @@ class FeedActivity : Activity() {
 
         rv = findViewById(R.id.rv)
         tvHint = findViewById(R.id.tvHint)
-
-        val sp = getSharedPreferences("app", MODE_PRIVATE)
-        qnPref = sp.getInt("qn", 127)
-        danmakuOn = sp.getBoolean("danmaku", true)
         wasLoggedIn = Api.isLogin()
 
         player = ExoPlayer.Builder(this).build()
@@ -151,7 +164,9 @@ class FeedActivity : Activity() {
                         h.tvLoading.visibility = View.VISIBLE
                         h.tvLoading.text = "缓冲中…"
                     }
-                    Player.STATE_ENDED -> goNext()
+                    Player.STATE_ENDED -> {
+                        if (Prefs.autoNext) goNext()
+                    }
                 }
             }
 
@@ -159,11 +174,7 @@ class FeedActivity : Activity() {
                 if (!usingDurl) {
                     val h = activeHolder()
                     val it = items.getOrNull(currentPos)
-                    if (h != null && it != null) {
-                        playItem(it, h, forceDurl = true)
-                    } else {
-                        showPlayerError(error)
-                    }
+                    if (h != null && it != null) playItem(it, h, forceDurl = true) else showPlayerError(error)
                 } else {
                     showPlayerError(error)
                 }
@@ -225,7 +236,7 @@ class FeedActivity : Activity() {
     private fun loadFirst() {
         scope.launch {
             try {
-                val list = Api.feedRcmd(freshIdx++)
+                val list = Api.feedRcmd(freshIdx++, Prefs.pageSize)
                 if (list.isEmpty()) {
                     showHint("推荐为空，按菜单键刷新")
                     return@launch
@@ -240,7 +251,7 @@ class FeedActivity : Activity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                showHint("加载失败：${e.message ?: "网络异常"}（菜单键 → 刷新推荐）")
+                showHint("加载失败：${e.message ?: "网络异常"}")
             }
         }
     }
@@ -250,18 +261,14 @@ class FeedActivity : Activity() {
     }
 
     private fun loadMore(onDone: (() -> Unit)? = null) {
-        if (fromList) {
-            onDone?.invoke()
-            return
-        }
-        if (loadingMore || noMore) {
+        if (fromList || loadingMore || noMore) {
             onDone?.invoke()
             return
         }
         loadingMore = true
         scope.launch {
             try {
-                val list = Api.feedRcmd(freshIdx++)
+                val list = Api.feedRcmd(freshIdx++, Prefs.pageSize)
                 if (list.isEmpty()) {
                     noMore = true
                 } else {
@@ -315,15 +322,25 @@ class FeedActivity : Activity() {
         handler.removeCallbacks(hideOverlayTask)
         attachedPos = pos
         currentPos = pos
-        holder.danmaku.positionProvider = { player.currentPosition }
-        holder.danmaku.danmakuEnabled = danmakuOn
+        applyViewConfig(holder)
         holder.playerView.player = player
         holder.poster.visibility = View.VISIBLE
-        holder.progress.progress = 0
+        holder.seekBar.progress = 0
+        holder.btnQuality.text = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
+        holder.btnFollow.isSelected = adapter.followed.contains(item.bvid)
         playItem(item, holder)
         preload(pos + 1)
         maybeLoadMore(pos)
         syncActionState(item)
+        loadRelated(holder, item.bvid)
+    }
+
+    private fun applyViewConfig(holder: FeedAdapter.VH) {
+        holder.danmaku.areaRatio = Prefs.danmakuArea / 100f
+        holder.danmaku.colorful = Prefs.danmakuColor
+        holder.danmaku.setTextSizeSp(Prefs.danmakuTextSp())
+        holder.danmaku.danmakuEnabled = Prefs.danmakuOn
+        holder.playerView.resizeMode = if (Prefs.fillScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
 
     private fun goNext() {
@@ -358,12 +375,9 @@ class FeedActivity : Activity() {
                     cid = d.arr("pages").objects().firstOrNull()?.long("cid") ?: 0L
                 }
                 if (cid > 0L) {
-                    val data = Api.play(key, cid, qnPref, false)
+                    val data = Api.play(key, cid, Prefs.qn, false)
                     playCache[key] = CachedPlay(data, cid)
-                    while (playCache.size > 3) {
-                        val k = playCache.keys.first()
-                        playCache.remove(k)
-                    }
+                    while (playCache.size > 3) playCache.remove(playCache.keys.first())
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -400,15 +414,14 @@ class FeedActivity : Activity() {
                         cid = d.arr("pages").objects().firstOrNull()?.long("cid") ?: 0L
                     }
                     if (cid <= 0L) throw IOException("没有可播放的分P")
-                    data = Api.play(item.bvid, cid, qnPref, forceDurl)
+                    data = Api.play(item.bvid, cid, Prefs.qn, forceDurl)
                 }
                 usingDurl = data.dash == null
                 curDurMs = data.durationMs
                 if (items.getOrNull(currentPos)?.bvid == item.bvid && item.cid != cid) {
                     items[currentPos] = item.copy(cid = cid)
                 }
-                val source = PlayerSources.build(data)
-                player.setMediaSource(source, true)
+                player.setMediaSource(PlayerSources.build(data), true)
                 player.prepare()
                 player.playWhenReady = true
                 player.setPlaybackSpeed(1f)
@@ -433,17 +446,16 @@ class FeedActivity : Activity() {
         h.tvLoading.text = "播放失败：${error.errorCodeName}\n上下键切换其他视频"
     }
 
-    // ---------------- 弹幕 / 详情 ----------------
+    // ---------------- 弹幕 / 详情 / 相关 ----------------
 
     private fun loadDanmaku(holder: FeedAdapter.VH, cid: Long, durMs: Long) {
         holder.danmaku.clear()
-        if (!danmakuOn || cid <= 0L) return
+        if (!Prefs.danmakuOn || cid <= 0L) return
         if (dmCid == cid) return
         dmCid = cid
         dmJob = scope.launch {
             try {
-                val list = Api.danmakuAll(cid, durMs / 1000)
-                holder.danmaku.setDanmaku(list)
+                holder.danmaku.setDanmaku(Api.danmakuAll(cid, durMs / 1000))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -455,8 +467,7 @@ class FeedActivity : Activity() {
         val pos = currentPos
         detailJob = scope.launch {
             try {
-                val d = Api.videoDetail(item.bvid)
-                applyDetail(pos, item.bvid, d)
+                applyDetail(pos, item.bvid, Api.videoDetail(item.bvid))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -471,6 +482,7 @@ class FeedActivity : Activity() {
         val owner = d.obj("owner")
         val upd = cur.copy(
             ownerName = owner.str("name").ifEmpty { cur.ownerName },
+            ownerMid = owner.long("mid").let { if (it > 0) it else cur.ownerMid },
             ownerFace = owner.str("face").ifEmpty { cur.ownerFace },
             likeCount = stat.long("like").let { if (it > 0) it else cur.likeCount },
             replyCount = stat.long("reply").let { if (it > 0) it else cur.replyCount },
@@ -484,7 +496,25 @@ class FeedActivity : Activity() {
         adapter.bindInfo(h, upd)
     }
 
-    // ---------------- 互动（赞/评/币/藏） ----------------
+    private fun loadRelated(holder: FeedAdapter.VH, bvid: String) {
+        relatedJob?.cancel()
+        holder.relatedAdapter.setAll(emptyList())
+        holder.rvRelated.visibility = View.GONE
+        relatedJob = scope.launch {
+            try {
+                val list = Api.related(bvid).filter { it.bvid.isNotEmpty() && it.bvid != bvid }.take(12)
+                if (items.getOrNull(currentPos)?.bvid == bvid && list.isNotEmpty()) {
+                    holder.relatedAdapter.setAll(list)
+                    holder.rvRelated.visibility = View.VISIBLE
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // ---------------- 互动 ----------------
 
     private fun syncActionState(item: VideoItem) {
         stateJob?.cancel()
@@ -506,8 +536,6 @@ class FeedActivity : Activity() {
         }
     }
 
-    private val folderIds = HashMap<String, Long>()
-
     private fun refreshActive(bvid: String) {
         val pos = items.indexOfFirst { it.bvid == bvid }
         if (pos < 0) return
@@ -516,9 +544,53 @@ class FeedActivity : Activity() {
     }
 
     private fun handleAction(kind: Int, pos: Int) {
+        if (kind == FeedAdapter.A_QUALITY) {
+            showQnMenu()
+            return
+        }
+        if (kind == FeedAdapter.A_SETTINGS) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            return
+        }
+        if (kind == FeedAdapter.A_DANMAKU) {
+            Prefs.danmakuOn = !Prefs.danmakuOn
+            val h = activeHolder()
+            if (h != null) {
+                h.danmaku.danmakuEnabled = Prefs.danmakuOn
+                if (!Prefs.danmakuOn) h.danmaku.clear()
+                h.btnDanmaku.isSelected = Prefs.danmakuOn
+            }
+            dmCid = -1L
+            if (Prefs.danmakuOn && h != null) loadDanmaku(h, items.getOrNull(currentPos)?.cid ?: 0L, curDurMs)
+            showHint("弹幕已" + (if (Prefs.danmakuOn) "开启" else "关闭"))
+            return
+        }
+        if (kind == FeedAdapter.A_RELATED) {
+            val h = activeHolder() ?: return
+            val rel = h.relatedAdapter.items.getOrNull(pos) ?: return
+            val insertAt = (currentPos + 1).coerceAtMost(items.size)
+            items.add(insertAt, rel)
+            adapter.notifyItemInserted(insertAt)
+            rv.post { rv.smoothScrollToPosition(insertAt) }
+            return
+        }
         val item = items.getOrNull(pos) ?: return
+        if (kind == FeedAdapter.A_ORIGINAL) {
+            val url = "https://www.bilibili.com/video/" + item.bvid
+            try {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("bilibili", url))
+            } catch (_: Exception) {
+            }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: Exception) {
+                showHint("已复制原片链接：" + url)
+            }
+            return
+        }
         if (!Api.isLogin()) {
-            showHint("请先登录：按返回键回到列表，右上角可扫码登录")
+            showHint("请先登录：返回列表后右上角「账号」扫码登录")
             return
         }
         if (item.aid <= 0L) {
@@ -528,7 +600,19 @@ class FeedActivity : Activity() {
         scope.launch {
             try {
                 when (kind) {
-                    FeedAdapter.ACTION_LIKE -> {
+                    FeedAdapter.A_FOLLOW -> {
+                        var mid = item.ownerMid
+                        if (mid <= 0L) {
+                            val d = Api.videoDetail(item.bvid)
+                            mid = d.obj("owner").long("mid")
+                            if (mid > 0L) items[pos] = item.copy(ownerMid = mid)
+                        }
+                        if (mid <= 0L) throw IOException("UP主信息获取失败")
+                        Api.follow(mid)
+                        adapter.followed.add(item.bvid)
+                        showHint("已关注 " + items[pos].ownerName)
+                    }
+                    FeedAdapter.A_LIKE -> {
                         val on = !adapter.liked.contains(item.bvid)
                         Api.like(item.aid, on)
                         if (on) {
@@ -540,8 +624,7 @@ class FeedActivity : Activity() {
                         }
                         showHint(if (on) "已点赞" else "已取消点赞")
                     }
-                    FeedAdapter.ACTION_REPLY -> showHint("评论功能开发中，可在手机端查看")
-                    FeedAdapter.ACTION_COIN -> {
+                    FeedAdapter.A_COIN -> {
                         if (adapter.coined.contains(item.bvid)) {
                             showHint("已经投过币啦")
                         } else {
@@ -551,12 +634,11 @@ class FeedActivity : Activity() {
                             showHint("已投币")
                         }
                     }
-                    FeedAdapter.ACTION_FAV -> {
+                    FeedAdapter.A_FAV -> {
                         val on = !adapter.faved.contains(item.bvid)
                         var fid = folderIds[item.bvid] ?: 0L
                         if (fid <= 0L) {
-                            val info = Api.favInfo(item.aid)
-                            fid = info.first
+                            fid = Api.favInfo(item.aid).first
                             if (fid > 0L) folderIds[item.bvid] = fid
                         }
                         if (fid <= 0L) throw IOException("未找到默认收藏夹")
@@ -584,9 +666,9 @@ class FeedActivity : Activity() {
     private fun bumpCount(pos: Int, kind: Int, delta: Int) {
         val cur = items.getOrNull(pos) ?: return
         val upd = when (kind) {
-            FeedAdapter.ACTION_LIKE -> cur.copy(likeCount = (cur.likeCount + delta).coerceAtLeast(0))
-            FeedAdapter.ACTION_COIN -> cur.copy(coinCount = (cur.coinCount + delta).coerceAtLeast(0))
-            FeedAdapter.ACTION_FAV -> cur.copy(favCount = (cur.favCount + delta).coerceAtLeast(0))
+            FeedAdapter.A_LIKE -> cur.copy(likeCount = (cur.likeCount + delta).coerceAtLeast(0))
+            FeedAdapter.A_COIN -> cur.copy(coinCount = (cur.coinCount + delta).coerceAtLeast(0))
+            FeedAdapter.A_FAV -> cur.copy(favCount = (cur.favCount + delta).coerceAtLeast(0))
             else -> cur
         }
         items[pos] = upd
@@ -605,12 +687,12 @@ class FeedActivity : Activity() {
                 if (!adapter.liked.contains(bvid)) {
                     Api.like(item.aid, true)
                     adapter.liked.add(bvid)
-                    bumpCount(currentPos, FeedAdapter.ACTION_LIKE, +1)
+                    bumpCount(currentPos, FeedAdapter.A_LIKE, +1)
                 }
                 if (!adapter.coined.contains(bvid)) {
                     Api.coin(item.aid)
                     adapter.coined.add(bvid)
-                    bumpCount(currentPos, FeedAdapter.ACTION_COIN, +1)
+                    bumpCount(currentPos, FeedAdapter.A_COIN, +1)
                 }
                 if (!adapter.faved.contains(bvid)) {
                     var fid = folderIds[bvid] ?: 0L
@@ -621,7 +703,7 @@ class FeedActivity : Activity() {
                     if (fid > 0L) {
                         Api.fav(item.aid, fid, true)
                         adapter.faved.add(bvid)
-                        bumpCount(currentPos, FeedAdapter.ACTION_FAV, +1)
+                        bumpCount(currentPos, FeedAdapter.A_FAV, +1)
                     }
                 }
                 refreshActive(bvid)
@@ -634,24 +716,30 @@ class FeedActivity : Activity() {
         }
     }
 
-    // ---------------- 控件层显示/隐藏 ----------------
+    // ---------------- 控件层 ----------------
 
-    private fun isActionFocused(): Boolean {
+    private fun isDescendant(parent: View, child: View): Boolean {
+        var v: View? = child
+        while (v != null) {
+            if (v === parent) return true
+            val p = v.parent
+            v = if (p is View) p else null
+        }
+        return false
+    }
+
+    private fun isControlFocused(): Boolean {
         val f = currentFocus ?: return false
-        val id = f.id
-        return id == R.id.btnLike || id == R.id.btnReply || id == R.id.btnCoin || id == R.id.btnFav
+        val h = activeHolder() ?: return false
+        return isDescendant(h.overlay, f)
     }
 
     private fun showOverlay(focusAction: Boolean) {
         val h = activeHolder() ?: return
         h.overlay.visibility = View.VISIBLE
         overlayVisible = true
-        if (focusAction) {
-            h.btnLike.requestFocus()
-            scheduleHideOverlay()
-        } else {
-            scheduleHideOverlay()
-        }
+        if (focusAction) h.btnLike.requestFocus()
+        scheduleHideOverlay()
     }
 
     private fun hideOverlay() {
@@ -659,17 +747,15 @@ class FeedActivity : Activity() {
         val h = activeHolder()
         if (h != null) {
             h.overlay.visibility = View.GONE
-            if (isActionFocused()) currentFocus?.clearFocus()
+            if (isControlFocused()) currentFocus?.clearFocus()
         }
         overlayVisible = false
     }
 
     private fun scheduleHideOverlay() {
         handler.removeCallbacks(hideOverlayTask)
-        if (overlayVisible) handler.postDelayed(hideOverlayTask, 4500)
+        if (overlayVisible) handler.postDelayed(hideOverlayTask, 5000)
     }
-
-    // ---------------- 提示与菜单 ----------------
 
     private fun togglePlay() {
         if (player.isPlaying) {
@@ -704,8 +790,7 @@ class FeedActivity : Activity() {
         val opts = arrayOf(
             if (logged) "退出登录（${Api.loginName()}）" else "扫码登录 B站 账号",
             "搜索视频",
-            "清晰度上限：" + (QN_NAME[qnPref] ?: qnPref.toString()),
-            "弹幕：" + (if (danmakuOn) "开" else "关"),
+            "设置",
             "刷新推荐",
             "退出应用"
         )
@@ -720,21 +805,9 @@ class FeedActivity : Activity() {
                         startActivity(Intent(this, LoginActivity::class.java))
                     }
                     1 -> startActivity(Intent(this, SearchActivity::class.java))
-                    2 -> showQnMenu()
-                    3 -> {
-                        danmakuOn = !danmakuOn
-                        getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("danmaku", danmakuOn).apply()
-                        val h = activeHolder()
-                        if (h != null) {
-                            h.danmaku.danmakuEnabled = danmakuOn
-                            if (!danmakuOn) h.danmaku.clear()
-                        }
-                        dmCid = -1L
-                        if (danmakuOn && h != null) loadDanmaku(h, items.getOrNull(currentPos)?.cid ?: 0L, curDurMs)
-                        showHint("弹幕已" + (if (danmakuOn) "开启" else "关闭"))
-                    }
-                    4 -> refreshFeed()
-                    5 -> finish()
+                    2 -> startActivity(Intent(this, SettingsActivity::class.java))
+                    3 -> refreshFeed()
+                    4 -> finish()
                 }
             }
             .show()
@@ -742,20 +815,21 @@ class FeedActivity : Activity() {
 
     private fun showQnMenu() {
         val values = intArrayOf(127, 120, 80, 64, 32, 16)
-        val labels = values.map { QN_NAME[it] ?: it.toString() }.toTypedArray()
-        var cur = values.indexOfFirst { it == qnPref }
+        val labels = values.map { (QN_NAME[it] ?: it.toString()) + "  " + (if (it == 127) "" else "(" + it + ")") }.toTypedArray()
+        var cur = values.indexOfFirst { it == Prefs.qn }
         if (cur < 0) cur = 0
         AlertDialog.Builder(this)
             .setTitle("清晰度上限（受账号会员状态限制）")
             .setSingleChoiceItems(labels, cur) { d, which ->
                 d.dismiss()
-                qnPref = values[which]
-                getSharedPreferences("app", MODE_PRIVATE).edit().putInt("qn", qnPref).apply()
+                Prefs.qn = values[which]
                 playCache.clear()
-                showHint("清晰度上限：" + labels[which])
-                val it = items.getOrNull(currentPos)
                 val h = activeHolder()
+                if (h != null) h.btnQuality.text = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
+                showHint("清晰度上限：" + (QN_NAME[Prefs.qn] ?: ""))
+                val it = items.getOrNull(currentPos)
                 if (it != null && h != null) playItem(it, h)
+                snapQn = Prefs.qn
             }
             .show()
     }
@@ -782,9 +856,7 @@ class FeedActivity : Activity() {
         if (event.action == KeyEvent.ACTION_UP) {
             if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_SPACE) {
                 handler.removeCallbacks(longPressTask)
-                if (!overlayVisible && !okLongFired) {
-                    togglePlay()
-                }
+                if (!overlayVisible && !okLongFired) togglePlay()
                 okLongFired = false
                 if (!overlayVisible) return true
             }
@@ -792,17 +864,11 @@ class FeedActivity : Activity() {
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (overlayVisible) {
-                when (k) {
-                    KeyEvent.KEYCODE_BACK -> {
-                        hideOverlay()
-                        return true
-                    }
-                    KeyEvent.KEYCODE_MENU -> {
-                        hideOverlay()
-                        return true
-                    }
+                if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_MENU) {
+                    hideOverlay()
+                    return true
                 }
-                if (isActionFocused()) {
+                if (isControlFocused()) {
                     scheduleHideOverlay()
                     return super.dispatchKeyEvent(event)
                 }
@@ -882,18 +948,44 @@ class FeedActivity : Activity() {
 
     // ---------------- 生命周期 ----------------
 
+    private fun snapshotPrefs() {
+        snapQn = Prefs.qn
+        snapArea = Prefs.danmakuArea
+        snapColor = Prefs.danmakuColor
+        snapSize = Prefs.danmakuSize
+        snapFill = Prefs.fillScreen
+        snapDanmaku = Prefs.danmakuOn
+    }
+
     override fun onPause() {
         super.onPause()
         wasPlaying = player.playWhenReady
         player.pause()
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(longPressTask)
+        snapshotPrefs()
     }
 
     override fun onResume() {
         super.onResume()
         handler.post(ticker)
         if (wasPlaying) player.play()
+        val h = activeHolder()
+        if (h != null) {
+            applyViewConfig(h)
+            h.btnQuality.text = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
+            if (snapQn != -1 && snapQn != Prefs.qn) {
+                playCache.clear()
+                items.getOrNull(currentPos)?.let { playItem(it, h) }
+            } else {
+                val dmToggled = snapDanmaku != Prefs.danmakuOn
+                if (dmToggled) {
+                    dmCid = -1L
+                    if (Prefs.danmakuOn) loadDanmaku(h, items.getOrNull(currentPos)?.cid ?: 0L, curDurMs)
+                }
+            }
+        }
+        snapshotPrefs()
         if (wasLoggedIn != Api.isLogin()) {
             wasLoggedIn = Api.isLogin()
             items.getOrNull(currentPos)?.let { syncActionState(it) }
