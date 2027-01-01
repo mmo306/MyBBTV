@@ -94,10 +94,10 @@
                     android:text="赞" />
 
                 <TextView
-                    android:id="@+id/btnCoin"
+                    android:id="@+id/btnDislike"
                     style="@style/CircleBtn"
                     android:layout_marginStart="14dp"
-                    android:text="币" />
+                    android:text="踩" />
 
                 <TextView
                     android:id="@+id/btnFav"

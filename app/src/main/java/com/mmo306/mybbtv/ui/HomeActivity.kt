@@ -15,8 +15,8 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -86,9 +86,8 @@ class HomeActivity : Activity() {
     private lateinit var previewPoster: ImageView
     private lateinit var pvLoading: TextView
     private lateinit var tvPreviewLike: TextView
-    private lateinit var tabScroll: HorizontalScrollView
-    private lateinit var tabContainer: LinearLayout
-    private val tabBoxes = ArrayList<Pair<TextView, View>>()
+    private lateinit var rvTabs: RecyclerView
+    private lateinit var tabAdapter: TabAdapter
 
     private lateinit var player: ExoPlayer
     private val items = ArrayList<VideoItem>()
@@ -127,8 +126,11 @@ class HomeActivity : Activity() {
         previewPoster = findViewById(R.id.previewPoster)
         pvLoading = findViewById(R.id.pvLoading)
         tvPreviewLike = findViewById(R.id.tvPreviewLike)
-        tabScroll = findViewById(R.id.tabScroll)
-        tabContainer = findViewById(R.id.tabContainer)
+        rvTabs = findViewById(R.id.rvTabs)
+        rvTabs.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        rvTabs.itemAnimator = null
+        tabAdapter = TabAdapter()
+        rvTabs.adapter = tabAdapter
 
         findViewById<TextView>(R.id.btnSearch).setOnClickListener {
             startActivity(Intent(this, SearchActivity::class.java))
@@ -182,53 +184,70 @@ class HomeActivity : Activity() {
             }
         })
 
-        buildTabs()
         selectTab(0)
     }
 
     // ---------------- 标签栏 ----------------
 
-    private fun buildTabs() {
-        tabs.forEachIndexed { i, tab ->
-            val tv = TextView(this)
-            tv.text = tab.name
-            tv.textSize = 17f
-            tv.gravity = Gravity.CENTER
-            tv.isFocusable = true
-            tv.isFocusableInTouchMode = true
-            tv.setPadding(dp(11), dp(6), dp(11), dp(4))
-            tv.setOnClickListener { selectTab(i) }
-            tv.setOnFocusChangeListener { v, hasFocus ->
-                if (hasFocus) {
-                    tabScroll.post { tabScroll.smoothScrollTo((v.left - dp(120)).coerceAtLeast(0), 0) }
-                }
-            }
-            val underline = View(this)
-            underline.layoutParams = LinearLayout.LayoutParams(dp(26), dp(3))
-            underline.setBackgroundColor(pink)
-            underline.visibility = if (i == 0) View.VISIBLE else View.INVISIBLE
+    private inner class TabAdapter : RecyclerView.Adapter<TabAdapter.VH>() {
+        var selected = 0
 
-            val box = LinearLayout(this)
+        inner class VH(val box: LinearLayout, val tv: TextView, val underline: View) : RecyclerView.ViewHolder(box)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val box = LinearLayout(this@HomeActivity)
             box.orientation = LinearLayout.VERTICAL
             box.gravity = Gravity.CENTER_HORIZONTAL
-            box.addView(tv)
-            box.addView(underline)
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
-            lp.gravity = Gravity.CENTER_VERTICAL
-            tabContainer.addView(box, lp)
-            tabBoxes.add(Pair(tv, underline))
+            box.isFocusable = true
+            box.isFocusableInTouchMode = true
+            box.setPadding(dp(9), dp(4), dp(9), dp(2))
+            val tv = TextView(this@HomeActivity)
+            tv.textSize = 17f
+            box.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            val underline = View(this@HomeActivity)
+            underline.setBackgroundColor(pink)
+            box.addView(underline, LinearLayout.LayoutParams(dp(26), dp(3)))
+            box.layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.WRAP_CONTENT, RecyclerView.LayoutParams.MATCH_PARENT)
+            val vh = VH(box, tv, underline)
+            box.setOnClickListener { onClickTab(vh.bindingAdapterPosition) }
+            box.setOnFocusChangeListener { _, _ -> bindColor(vh) }
+            return vh
         }
+
+        private fun bindColor(vh: VH) {
+            val pos = vh.bindingAdapterPosition
+            if (pos < 0 || pos >= tabs.size) return
+            vh.tv.text = tabs[pos].name
+            val sel = pos == selected
+            val focused = vh.box.isFocused
+            vh.tv.setTextColor(if (sel || focused) pink else tabDim)
+            vh.tv.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL)
+            vh.underline.visibility = if (sel) View.VISIBLE else View.INVISIBLE
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            holder.tv.text = tabs[position].name
+            bindColor(holder)
+        }
+
+        fun select(i: Int) {
+            val old = selected
+            selected = i
+            if (old in tabs.indices) notifyItemChanged(old)
+            if (i in tabs.indices) notifyItemChanged(i)
+        }
+
+        override fun getItemCount(): Int = tabs.size
+    }
+
+    private fun onClickTab(index: Int) {
+        if (index in tabs.indices) selectTab(index)
     }
 
     private fun selectTab(index: Int) {
         currentTab = index
-        tabBoxes.forEachIndexed { i, (tv, underline) ->
-            val sel = i == index
-            tv.isSelected = sel
-            tv.setTextColor(if (sel) pink else tabDim)
-            tv.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL)
-            underline.visibility = if (sel) View.VISIBLE else View.INVISIBLE
-        }
+        tabAdapter.select(index)
+        rvTabs.post { rvTabs.scrollToPosition(index) }
         job?.cancel()
         moreJob?.cancel()
         playJob?.cancel()

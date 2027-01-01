@@ -624,6 +624,17 @@ class FeedActivity : Activity() {
                         }
                         showHint(if (on) "已点赞" else "已取消点赞")
                     }
+                    FeedAdapter.A_DISLIKE -> {
+                        val on = !adapter.disliked.contains(item.bvid)
+                        if (on) adapter.disliked.add(item.bvid) else adapter.disliked.remove(item.bvid)
+                        showHint(if (on) "已点踩" else "已取消点踩")
+                        scope.launch {
+                            try {
+                                Api.dislike(item.aid, on)
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
                     FeedAdapter.A_COIN -> {
                         if (adapter.coined.contains(item.bvid)) {
                             showHint("已经投过币啦")
@@ -754,16 +765,18 @@ class FeedActivity : Activity() {
 
     private fun scheduleHideOverlay() {
         handler.removeCallbacks(hideOverlayTask)
-        if (overlayVisible) handler.postDelayed(hideOverlayTask, 5000)
+        if (overlayVisible && player.isPlaying) handler.postDelayed(hideOverlayTask, 5000)
     }
 
     private fun togglePlay() {
         if (player.isPlaying) {
             player.pause()
+            showOverlay(false)
             showHint("已暂停")
         } else {
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
             player.play()
+            scheduleHideOverlay()
             showHint("继续播放")
         }
     }
@@ -851,14 +864,25 @@ class FeedActivity : Activity() {
 
     // ---------------- 按键 ----------------
 
+    private fun isOkKey(k: Int): Boolean {
+        return k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER ||
+            k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_SPACE
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val k = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) {
-            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_SPACE) {
+            if (isOkKey(k)) {
                 handler.removeCallbacks(longPressTask)
-                if (!overlayVisible && !okLongFired) togglePlay()
-                okLongFired = false
-                if (!overlayVisible) return true
+                if (!overlayVisible) {
+                    if (!okLongFired) togglePlay()
+                    okLongFired = false
+                    return true
+                }
+                if (!isControlFocused()) {
+                    okLongFired = false
+                    return true
+                }
             }
             return super.dispatchKeyEvent(event)
         }
@@ -872,20 +896,24 @@ class FeedActivity : Activity() {
                     scheduleHideOverlay()
                     return super.dispatchKeyEvent(event)
                 }
-                when (k) {
-                    KeyEvent.KEYCODE_DPAD_UP -> {
+                when {
+                    isOkKey(k) -> {
+                        togglePlay()
+                        return true
+                    }
+                    k == KeyEvent.KEYCODE_DPAD_UP -> {
                         goPrev()
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    k == KeyEvent.KEYCODE_DPAD_DOWN -> {
                         goNext()
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    k == KeyEvent.KEYCODE_DPAD_LEFT -> {
                         seekBy(-10000)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    k == KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         seekBy(10000)
                         return true
                     }

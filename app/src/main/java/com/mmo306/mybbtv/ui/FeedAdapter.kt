@@ -37,12 +37,14 @@ class FeedAdapter(
         const val A_QUALITY = 6
         const val A_SETTINGS = 7
         const val A_RELATED = 8
+        const val A_DISLIKE = 9
     }
 
     val liked = HashSet<String>()
     val coined = HashSet<String>()
     val faved = HashSet<String>()
     val followed = HashSet<String>()
+    val disliked = HashSet<String>()
 
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
         val poster: ImageView = view.findViewById(R.id.poster)
@@ -53,7 +55,7 @@ class FeedAdapter(
         val tvMeta: TextView = view.findViewById(R.id.tvMeta)
         val btnFollow: TextView = view.findViewById(R.id.btnFollow)
         val btnLike: TextView = view.findViewById(R.id.btnLike)
-        val btnCoin: TextView = view.findViewById(R.id.btnCoin)
+        val btnDislike: TextView = view.findViewById(R.id.btnDislike)
         val btnFav: TextView = view.findViewById(R.id.btnFav)
         val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
         val btnPlayIcon: TextView = view.findViewById(R.id.btnPlayIcon)
@@ -72,7 +74,7 @@ class FeedAdapter(
         val vh = VH(v)
         bindButton(vh.btnFollow, A_FOLLOW)
         bindButton(vh.btnLike, A_LIKE)
-        bindButton(vh.btnCoin, A_COIN)
+        bindButton(vh.btnDislike, A_DISLIKE)
         bindButton(vh.btnFav, A_FAV)
         bindButton(vh.btnDanmaku, A_DANMAKU)
         bindButton(vh.btnOriginal, A_ORIGINAL)
@@ -106,7 +108,7 @@ class FeedAdapter(
         holder.rvRelated.visibility = View.GONE
         holder.btnFollow.tag = position
         holder.btnLike.tag = position
-        holder.btnCoin.tag = position
+        holder.btnDislike.tag = position
         holder.btnFav.tag = position
         holder.btnDanmaku.tag = position
         holder.btnOriginal.tag = position
@@ -125,7 +127,7 @@ class FeedAdapter(
         if (item.danmakuCount > 0) meta.add(formatCount(item.danmakuCount) + "弹幕")
         holder.tvMeta.text = meta.joinToString(" · ")
         holder.btnLike.isSelected = liked.contains(bvid)
-        holder.btnCoin.isSelected = coined.contains(bvid)
+        holder.btnDislike.isSelected = disliked.contains(bvid)
         holder.btnFav.isSelected = faved.contains(bvid)
         holder.btnFollow.isSelected = followed.contains(bvid)
     }

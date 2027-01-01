@@ -441,6 +441,16 @@ object Api {
         return true
     }
 
+    /** 点踩（B站网页端不支持，走 APP 接口，失败由调用方忽略） */
+    suspend fun dislike(aid: Long, on: Boolean): Boolean {
+        val r = postForm(
+            "https://app.bilibili.com", "/x/v2/view/dislike",
+            mapOf("aid" to aid.toString(), "dislike" to (if (on) "1" else "0"), "csrf" to csrf())
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "点踩失败" })
+        return true
+    }
+
     suspend fun coin(aid: Long): Boolean {
         val r = postForm(
             "https://api.bilibili.com", "/x/web-interface/coin/add",
