@@ -54,6 +54,8 @@ class SettingsActivity : Activity() {
         fitSystemBars()
         tvTitle = findViewById(R.id.tvTitle)
         container = findViewById(R.id.container)
+        container.clipChildren = false
+        container.clipToPadding = false
         renderMain()
     }
 

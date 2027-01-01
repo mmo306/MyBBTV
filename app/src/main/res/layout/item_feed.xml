@@ -2,7 +2,9 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipChildren="false"
+    android:clipToPadding="false">
 
     <ImageView
         android:id="@+id/poster"
@@ -130,6 +132,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
             android:paddingStart="24dp"
             android:paddingEnd="24dp"
@@ -138,31 +142,65 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/btnUpAvatar"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_avatar_placeholder"
+                    android:clipToOutline="true"
+                    android:outlineProvider="background"
+                    android:layout_marginEnd="12dp"
+                    android:scaleType="centerCrop"
+                    android:focusable="false"
+                    android:clickable="true" />
 
                 <TextView
                     android:id="@+id/btnFollow"
                     style="@style/CircleBtn"
                     android:text="+" />
 
-                <TextView
+                <ImageView
                     android:id="@+id/btnLike"
-                    style="@style/CircleBtn"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="12dp"
-                    android:text="赞" />
+                    android:background="@drawable/bg_action"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_thumb_up"
+                    android:contentDescription="赞" />
+
+                <ImageView
+                    android:id="@+id/btnDislike"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="12dp"
+                    android:background="@drawable/bg_action"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_thumb_down"
+                    android:contentDescription="踩" />
 
                 <TextView
-                    android:id="@+id/btnDislike"
+                    android:id="@+id/btnCoin"
                     style="@style/CircleBtn"
                     android:layout_marginStart="12dp"
-                    android:text="踩" />
+                    android:text="B" />
 
                 <TextView
                     android:id="@+id/btnFav"
                     style="@style/CircleBtn"
                     android:layout_marginStart="12dp"
-                    android:text="藏" />
+                    android:text="☆" />
 
                 <TextView
                     android:id="@+id/btnLater"
@@ -181,13 +219,15 @@
                     android:id="@+id/btnEpisodes"
                     style="@style/CircleBtn"
                     android:layout_marginStart="12dp"
-                    android:text="选" />
+                    android:text="▽" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -224,6 +264,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -277,6 +319,8 @@
                 android:id="@+id/upHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:layout_marginTop="10dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"

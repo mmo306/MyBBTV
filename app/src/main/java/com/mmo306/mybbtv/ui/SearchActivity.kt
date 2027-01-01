@@ -103,6 +103,8 @@ class SearchActivity : Activity() {
         rvSuggest.overScrollMode = View.OVER_SCROLL_NEVER
 
         resultsAdapter = VideoAdapter(results) { item -> onResultClick(item) }
+        rvResults.clipChildren = false
+        rvResults.clipToPadding = false
         rvResults.layoutManager = GridLayoutManager(this, 3)
         rvResults.adapter = resultsAdapter
         rvResults.itemAnimator = null

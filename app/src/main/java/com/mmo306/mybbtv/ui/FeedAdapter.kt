@@ -50,6 +50,7 @@ class FeedAdapter(
         const val A_EPISODES = 13
         const val A_STRIP_TOGGLE = 14
         const val A_LATER = 15
+        const val A_UP_AVATAR = 16
     }
 
     val liked = HashSet<String>()
@@ -83,9 +84,11 @@ class FeedAdapter(
         val btnSubtitle: TextView = view.findViewById(R.id.btnSubtitle)
         val btnSpeed: TextView = view.findViewById(R.id.btnSpeed)
         val btnQuality: TextView = view.findViewById(R.id.btnQuality)
+        val btnUpAvatar: ImageView = view.findViewById(R.id.btnUpAvatar)
         val btnFollow: TextView = view.findViewById(R.id.btnFollow)
-        val btnLike: TextView = view.findViewById(R.id.btnLike)
-        val btnDislike: TextView = view.findViewById(R.id.btnDislike)
+        val btnLike: ImageView = view.findViewById(R.id.btnLike)
+        val btnDislike: ImageView = view.findViewById(R.id.btnDislike)
+        val btnCoin: TextView = view.findViewById(R.id.btnCoin)
         val btnFav: TextView = view.findViewById(R.id.btnFav)
         val btnLater: TextView = view.findViewById(R.id.btnLater)
         val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
@@ -110,9 +113,11 @@ class FeedAdapter(
         vh.tvSubtitle.outline(3.5f)
         vh.tvTime.outline(3f)
         vh.tvUpTitle.outline(3f)
+        bindButton(vh.btnUpAvatar, A_UP_AVATAR)
         bindButton(vh.btnFollow, A_FOLLOW)
         bindButton(vh.btnLike, A_LIKE)
         bindButton(vh.btnDislike, A_DISLIKE)
+        bindButton(vh.btnCoin, A_COIN)
         bindButton(vh.btnFav, A_FAV)
         bindButton(vh.btnLater, A_LATER)
         bindButton(vh.btnDanmaku, A_DANMAKU)
@@ -123,7 +128,7 @@ class FeedAdapter(
         bindButton(vh.btnQuality, A_QUALITY)
         bindButton(vh.btnSettings, A_SETTINGS)
         bindButton(vh.tvUpTag, A_STRIP_TOGGLE)
-        val circles = listOf(vh.btnFollow, vh.btnLike, vh.btnDislike, vh.btnFav, vh.btnLater, vh.btnDanmaku, vh.btnEpisodes)
+        val circles = listOf(vh.btnFollow, vh.btnLike, vh.btnDislike, vh.btnCoin, vh.btnFav, vh.btnLater, vh.btnDanmaku, vh.btnEpisodes)
         circles.forEach { it.nextFocusDownId = R.id.seekBar }
         vh.seekBar.nextFocusUpId = R.id.btnLike
         vh.seekBar.nextFocusDownId = R.id.btnAuto
@@ -165,13 +170,15 @@ class FeedAdapter(
                 }
             } else false
         }
+        vh.rvRelated.clipChildren = false
+        vh.rvRelated.clipToPadding = false
         vh.relatedAdapter = UpVideoAdapter { idx -> listener?.onAction(A_RELATED, idx) }
         vh.rvRelated.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
         vh.rvRelated.adapter = vh.relatedAdapter
         return vh
     }
 
-    private fun bindButton(btn: TextView, kind: Int) {
+    private fun bindButton(btn: View, kind: Int) {
         btn.setOnFocusChangeListener { view, focused ->
             val s = if (focused) 1.08f else 1f
             view.animate().scaleX(s).scaleY(s).setDuration(110).start()
@@ -196,9 +203,11 @@ class FeedAdapter(
         holder.relatedAdapter.setAll(emptyList(), "")
         holder.rvRelated.visibility = View.GONE
         holder.upHeader.visibility = View.GONE
+        holder.btnUpAvatar.tag = position
         holder.btnFollow.tag = position
         holder.btnLike.tag = position
         holder.btnDislike.tag = position
+        holder.btnCoin.tag = position
         holder.btnFav.tag = position
         holder.btnLater.tag = position
         holder.btnDanmaku.tag = position
@@ -215,6 +224,11 @@ class FeedAdapter(
         val bvid = item.bvid
         holder.poster.load(coverUrl(item.cover, "@640w_360h_1c")) { crossfade(false) }
         holder.tvTitle.text = item.title
+        if (item.ownerFace.isBlank()) {
+            holder.btnUpAvatar.setImageDrawable(null)
+        } else {
+            holder.btnUpAvatar.load(coverUrl(item.ownerFace, "@80w_80h_1c")) { crossfade(false) }
+        }
         val meta = ArrayList<String>()
         meta.add("@" + item.ownerName.ifBlank { "UP主" })
         if (item.viewCount > 0) meta.add(formatCount(item.viewCount) + "播放")
@@ -230,10 +244,11 @@ class FeedAdapter(
         with(holder) {
             btnLike.isSelected = liked.contains(bvid)
             btnDislike.isSelected = disliked.contains(bvid)
+            btnCoin.isSelected = coined.contains(bvid)
             btnFav.isSelected = faved.contains(bvid)
             btnLater.isSelected = later.contains(bvid)
             btnFollow.isSelected = followed.contains(bvid)
-            btnFollow.text = if (followed.contains(bvid)) "已" else "+"
+            btnFollow.text = if (followed.contains(bvid)) "已关" else "+"
             btnDanmaku.isSelected = danmakuOn
             btnSubtitle.isSelected = subtitleOn
             btnAuto.isSelected = autoNextOn

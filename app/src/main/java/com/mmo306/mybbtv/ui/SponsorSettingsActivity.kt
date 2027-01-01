@@ -46,6 +46,8 @@ class SponsorSettingsActivity : Activity() {
         setContentView(R.layout.activity_sponsor)
         fitSystemBars()
         container = findViewById(R.id.container)
+        container.clipChildren = false
+        container.clipToPadding = false
         render()
         scope.launch {
             serverStatus = if (Api.sponsorReady()) "正常" else "不可用"

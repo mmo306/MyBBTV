@@ -1086,10 +1086,10 @@ object Api {
         return true
     }
 
-    suspend fun coin(aid: Long): Boolean {
+    suspend fun coin(aid: Long, multiply: Int = 1): Boolean {
         val r = postForm(
             "https://api.bilibili.com", "/x/web-interface/coin/add",
-            mapOf("aid" to aid.toString(), "multiply" to "1", "select_like" to "0", "csrf" to csrf())
+            mapOf("aid" to aid.toString(), "multiply" to multiply.coerceIn(1, 2).toString(), "select_like" to "0", "csrf" to csrf())
         )
         if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "投币失败" })
         return true

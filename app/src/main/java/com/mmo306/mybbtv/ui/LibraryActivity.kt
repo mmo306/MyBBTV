@@ -77,6 +77,8 @@ class LibraryActivity : Activity() {
             { item -> historyMeta(item) },
             { pos -> if (mode == 0 && pos in items.indices) confirmDeleteHistory(pos) }
         )
+        rvList.clipChildren = false
+        rvList.clipToPadding = false
         rvList.layoutManager = LinearLayoutManager(this)
         rvList.adapter = listAdapter
         rvList.itemAnimator = null
@@ -118,6 +120,7 @@ class LibraryActivity : Activity() {
                             items.removeAt(p)
                             listAdapter.notifyItemRemoved(p)
                         }
+                        com.mmo306.mybbtv.LocalCache.save("history", items.toList())
                         tvStatus.text = if (items.isEmpty()) "还没有观看记录" else ""
                     } catch (e: CancellationException) {
                         throw e
@@ -180,54 +183,108 @@ class LibraryActivity : Activity() {
         }
     }
 
-    /** 历史：游标翻页，自动连续加载完所有页（最多 60 页） */
+    private suspend fun loadPagedCached(
+        cacheName: String,
+        pageSize: Int,
+        fetch: suspend (Int) -> List<VideoItem>,
+        emptyText: String,
+        statusText: (Int) -> String
+    ) {
+        val cached = com.mmo306.mybbtv.LocalCache.load(cacheName)
+        val cacheSet = cached.map { it.bvid }.toHashSet()
+        if (cached.isNotEmpty()) {
+            addItems(cached)
+            tvStatus.text = "已显示缓存 " + items.size + " 条，正在刷新…"
+        } else {
+            tvStatus.text = "加载中…"
+        }
+        val fresh = ArrayList<VideoItem>()
+        var page = 1
+        var guard = 0
+        while (guard < 60) {
+            val list = fetch(page)
+            if (list.isEmpty()) break
+            fresh.addAll(list)
+            guard++
+            // 增量：整页都已在缓存里，说明后面都是旧数据，停止继续拉取
+            if (cached.isNotEmpty() && list.all { cacheSet.contains(it.bvid) }) break
+            if (list.size < pageSize) break
+            page++
+        }
+        if (cached.isEmpty()) {
+            addItems(fresh)
+        } else {
+            val freshNew = fresh.filter { it.bvid !in cacheSet }
+            if (freshNew.isNotEmpty()) {
+                items.addAll(0, freshNew)
+                listAdapter.notifyItemRangeInserted(0, freshNew.size)
+            }
+        }
+        val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(1500)
+        com.mmo306.mybbtv.LocalCache.save(cacheName, merged)
+        tvStatus.text = if (items.isEmpty()) emptyText else statusText(items.size)
+    }
+
+    /** 历史：游标翻页，自动连续加载全部（有缓存则增量） */
     private suspend fun loadHistoryAll() {
+        val cached = com.mmo306.mybbtv.LocalCache.load("history")
+        val cacheSet = cached.map { it.bvid }.toHashSet()
+        if (cached.isNotEmpty()) {
+            addItems(cached)
+            tvStatus.text = "已显示缓存 " + items.size + " 条，正在刷新…"
+        } else {
+            tvStatus.text = "加载中…"
+        }
         var max = 0L
         var viewAt = 0L
         var pages = 0
+        val fresh = ArrayList<VideoItem>()
         while (pages < 60) {
             val res = Api.history(max, viewAt)
             if (res.items.isEmpty()) break
-            addItems(res.items)
+            fresh.addAll(res.items)
             pages++
-            tvStatus.text = if (items.isEmpty()) "加载中…" else "已加载 " + items.size + " 条"
+            if (cached.isNotEmpty() && res.items.all { cacheSet.contains(it.bvid) }) break
             if (!res.hasMore) break
             max = res.nextMax
             viewAt = res.nextViewAt
         }
-        if (items.isEmpty()) tvStatus.text = "还没有观看记录"
-        else tvStatus.text = "共 " + items.size + " 条历史"
-    }
-
-    /** 稍后再看：按页自动加载全部 */
-    private suspend fun loadLaterAll() {
-        var page = 1
-        while (page <= 60) {
-            val list = Api.laterList(page)
-            if (list.isEmpty()) break
-            addItems(list)
-            tvStatus.text = if (items.isEmpty()) "加载中…" else "共 " + items.size + " 个稍后再看"
-            if (list.size < 20) break
-            page++
+        if (cached.isEmpty()) {
+            addItems(fresh)
+        } else {
+            val freshNew = fresh.filter { it.bvid !in cacheSet }
+            if (freshNew.isNotEmpty()) {
+                items.addAll(0, freshNew)
+                listAdapter.notifyItemRangeInserted(0, freshNew.size)
+            }
         }
-        if (items.isEmpty()) tvStatus.text = "稍后再看列表是空的"
-        else tvStatus.text = "共 " + items.size + " 个稍后再看"
+        val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(1500)
+        com.mmo306.mybbtv.LocalCache.save("history", merged)
+        tvStatus.text = if (items.isEmpty()) "还没有观看记录" else "共 " + items.size + " 条历史"
     }
 
-    /** 收藏夹：按页自动加载全部 */
+    /** 稍后再看 */
+    private suspend fun loadLaterAll() {
+        loadPagedCached(
+            cacheName = "later",
+            pageSize = 20,
+            fetch = { p -> Api.laterList(p) },
+            emptyText = "稍后再看列表是空的",
+            statusText = { n -> "共 " + n + " 个稍后再看" }
+        )
+    }
+
+    /** 收藏夹 */
     private suspend fun loadFavAll() {
         val fid = curFolderId
         if (fid <= 0L) return
-        var page = 1
-        while (page <= 80) {
-            val list = Api.favList(fid, page)
-            if (list.isEmpty()) break
-            addItems(list)
-            tvStatus.text = curFolderTitle + " · 已加载 " + items.size + " 个视频"
-            if (list.size < 20) break
-            page++
-        }
-        tvStatus.text = curFolderTitle + " · 共 " + items.size + " 个视频"
+        loadPagedCached(
+            cacheName = "fav_" + fid,
+            pageSize = 20,
+            fetch = { p -> Api.favList(fid, p) },
+            emptyText = curFolderTitle + " · 空",
+            statusText = { n -> curFolderTitle + " · 共 " + n + " 个视频" }
+        )
     }
 
     private fun chooseFolder() {

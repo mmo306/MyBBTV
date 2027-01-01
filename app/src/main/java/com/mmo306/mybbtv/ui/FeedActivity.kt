@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.media3.common.PlaybackException
@@ -28,8 +29,11 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
+import coil.load
 import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.R
+import com.mmo306.mybbtv.coverUrl
+import com.mmo306.mybbtv.fixCover
 import com.mmo306.mybbtv.formatDuration
 import com.mmo306.mybbtv.model.PlayData
 import com.mmo306.mybbtv.model.SponsorSeg
@@ -125,6 +129,7 @@ class FeedActivity : Activity() {
     private lateinit var plList: RecyclerView
     private lateinit var plTabs: RecyclerView
     private lateinit var plStatus: TextView
+    private lateinit var plAccountAvatar: ImageView
     private lateinit var listAdapter: ListAdapter
     private lateinit var tabAdapter: TabAdapter
     private var listVisible = false
@@ -143,6 +148,13 @@ class FeedActivity : Activity() {
     private var lastLaterSync = 0L
     private var lastReportBvid = ""
     private var lastHbAt = 0L
+    private var pressedKind = -1
+    private var btnLongFired = false
+    private var stripCycle = -1
+    private var seasonEpisodes: List<VideoItem> = emptyList()
+    private var seasonTitle = ""
+    private val shakeAnims = ArrayList<android.animation.Animator>()
+    private val shakeViews = ArrayList<View>()
     private var playingBvid = ""
     private val upCache = HashMap<Long, List<VideoItem>>()
 
@@ -227,6 +239,14 @@ class FeedActivity : Activity() {
     }
 
     private val hintTask = Runnable { tvHint.visibility = View.GONE }
+    private val btnLongRunnable = Runnable {
+        btnLongFired = true
+        when (pressedKind) {
+            FeedAdapter.A_LIKE -> tripleAll()
+            FeedAdapter.A_COIN -> quickCoin()
+            FeedAdapter.A_FAV -> showFavFolderChooser()
+        }
+    }
     private val startPlayRunnable = Runnable {
         val h = activeHolder()
         val it = items.getOrNull(currentPos)
@@ -330,6 +350,8 @@ class FeedActivity : Activity() {
         })
 
         lm = LinearLayoutManager(this)
+        rv.clipChildren = false
+        rv.clipToPadding = false
         rv.layoutManager = lm
         rv.adapter = adapter
         rv.itemAnimator = null
@@ -427,8 +449,11 @@ class FeedActivity : Activity() {
         plList = listPanel.findViewById(R.id.plList)
         plTabs = listPanel.findViewById(R.id.plTabs)
         plStatus = listPanel.findViewById(R.id.plStatus)
+        plAccountAvatar = listPanel.findViewById(R.id.plAccountAvatar)
 
         listAdapter = ListAdapter(items, false, { pos -> onListFocus(pos) }, { pos -> onListClick(pos) })
+        plList.clipChildren = false
+        plList.clipToPadding = false
         plList.layoutManager = LinearLayoutManager(this)
         plList.adapter = listAdapter
         plList.itemAnimator = null
@@ -450,9 +475,10 @@ class FeedActivity : Activity() {
         listPanel.findViewById<TextView>(R.id.plLibrary).setOnClickListener {
             startActivity(Intent(this, LibraryActivity::class.java))
         }
-        listPanel.findViewById<TextView>(R.id.plAccount).setOnClickListener {
+        listPanel.findViewById<View>(R.id.plAccount).setOnClickListener {
             startActivity(Intent(this, MineActivity::class.java))
         }
+        updateAccountPill()
     }
 
     private inner class TabAdapter : RecyclerView.Adapter<TabAdapter.VH>() {
@@ -523,26 +549,52 @@ class FeedActivity : Activity() {
         adapter.notifyDataSetChanged()
         listAdapter.notifyDataSetChanged()
         playCache.clear()
-        plStatus.text = "加载中…"
         val tab = tabs[index]
+        val cacheName = "feed_" + index
+        val cached = com.mmo306.mybbtv.LocalCache.load(cacheName)
+        if (cached.isNotEmpty()) {
+            plStatus.text = ""
+            addItems(cached)
+            if (listVisible) focusListItem(0)
+            rv.post {
+                rv.scrollToPosition(0)
+                rv.post { if (currentPos == 0 && attachedPos == -1) onPageSettled(0) }
+            }
+        } else {
+            plStatus.text = "加载中…"
+        }
         scope.launch {
             try {
                 val list = loadTabFirst(tab)
                 if (list.isEmpty()) {
-                    plStatus.text = "暂无内容"
+                    if (items.isEmpty()) plStatus.text = "暂无内容"
                     return@launch
                 }
                 plStatus.text = ""
-                addItems(list)
-                if (listVisible) focusListItem(0)
-                rv.post {
-                    rv.scrollToPosition(0)
-                    rv.post { onPageSettled(0) }
+                if (items.isEmpty()) {
+                    addItems(list)
+                    if (listVisible) focusListItem(0)
+                    rv.post {
+                        rv.scrollToPosition(0)
+                        rv.post { onPageSettled(0) }
+                    }
+                } else {
+                    // 已有缓存：增量把新内容插到最上方，保留缓存内容与当前播放
+                    val have = items.map { it.bvid }.toHashSet()
+                    val newOnes = list.filter { it.bvid !in have }
+                    if (newOnes.isNotEmpty()) {
+                        items.addAll(0, newOnes)
+                        adapter.notifyItemRangeInserted(0, newOnes.size)
+                        listAdapter.notifyItemRangeInserted(0, newOnes.size)
+                        if (attachedPos >= 0) attachedPos += newOnes.size
+                        currentPos += newOnes.size
+                    }
                 }
+                com.mmo306.mybbtv.LocalCache.save(cacheName, items.take(80))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                plStatus.text = "加载失败：${e.message ?: "网络异常"}"
+                if (items.isEmpty()) plStatus.text = "加载失败：${e.message ?: "网络异常"}"
             }
         }
     }
@@ -735,6 +787,9 @@ class FeedActivity : Activity() {
         sponsorBvid = ""
         sponsorSkipped.clear()
         playError = false
+        seasonEpisodes = emptyList()
+        seasonTitle = ""
+        stripCycle = -1
         if (panelVisible) closePanel(false)
         handler.removeCallbacks(hideOverlayTask)
         attachedPos = pos
@@ -753,17 +808,64 @@ class FeedActivity : Activity() {
         maybeLoadMore(pos)
     }
 
+    private fun updateAccountPill() {
+        try {
+            if (Api.isLogin() && Api.loginFace().isNotBlank()) {
+                plAccountAvatar.load(coverUrl(Api.loginFace(), "@80w_80h_1c")) { crossfade(false) }
+            } else {
+                plAccountAvatar.setImageDrawable(null)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     private fun updateStripTag(holder: FeedAdapter.VH) {
-        holder.tvUpTag.text = if (Prefs.stripMode == 0) "推荐" else "投稿"
+        val item = items.getOrNull(currentPos) ?: return
+        val m = currentStripMode(item)
+        holder.tvUpTag.text = when (m) {
+            0 -> "合集"
+            1 -> "推荐"
+            else -> "投稿"
+        }
+    }
+
+    private fun currentStripMode(item: VideoItem): Int {
+        if (stripCycle != -1) return stripCycle
+        val hasSeason = seasonEpisodes.size > 1 && seasonEpisodes.any { it.bvid == item.bvid }
+        stripCycle = when {
+            Prefs.stripMode == 1 -> 2
+            hasSeason -> 0
+            else -> 1
+        }
+        return stripCycle
     }
 
     private fun loadStrip(holder: FeedAdapter.VH, item: VideoItem) {
-        updateStripTag(holder)
-        if (Prefs.stripMode == 0) {
-            fallbackRelated(holder, item.bvid)
-        } else {
-            loadUpVideos(holder, item)
+        val m = currentStripMode(item)
+        holder.tvUpTag.text = when (m) {
+            0 -> "合集"
+            1 -> "推荐"
+            else -> "投稿"
         }
+        when (m) {
+            0 -> showSeasonStrip(holder, item.bvid)
+            1 -> fallbackRelated(holder, item.bvid)
+            else -> loadUpVideos(holder, item)
+        }
+    }
+
+    private fun showSeasonStrip(holder: FeedAdapter.VH, bvid: String) {
+        val list = seasonEpisodes
+        if (list.isEmpty()) {
+            fallbackRelated(holder, bvid)
+            return
+        }
+        updateStripTag(holder)
+        holder.relatedAdapter.setAll(list, bvid)
+        holder.rvRelated.visibility = View.VISIBLE
+        holder.upHeader.visibility = View.VISIBLE
+        val idx = list.indexOfFirst { it.bvid == bvid }
+        holder.tvUpTitle.text = seasonTitle + " (" + (if (idx >= 0) idx + 1 else 1) + "/" + list.size + ")"
     }
 
     private fun onPageReady(holder: FeedAdapter.VH, item: VideoItem) {
@@ -1116,8 +1218,48 @@ class FeedActivity : Activity() {
             viewCount = stat.long("view").let { if (it > 0) it else cur.viewCount }
         )
         items[pos] = upd
+        // 合集信息：进入合集视频时横条自动展示合集分集列表
+        var seasonUpdated = false
+        try {
+            val season = d.obj("ugc_season")
+            if (season.size() > 0) {
+                val eps = ArrayList<VideoItem>()
+                for (sec in season.arr("sections").objects()) {
+                    for (ep in sec.arr("episodes").objects()) {
+                        val arc = ep.obj("arc")
+                        val eb = ep.str("bvid")
+                        if (eb.isEmpty()) continue
+                        eps.add(
+                            VideoItem(
+                                bvid = eb,
+                                aid = ep.long("aid"),
+                                cid = ep.long("cid"),
+                                title = arc.str("title").ifEmpty { ep.str("title") },
+                                cover = fixCover(arc.str("pic")),
+                                durationSec = arc.long("duration"),
+                                ownerName = upd.ownerName,
+                                ownerMid = upd.ownerMid,
+                                ownerFace = upd.ownerFace
+                            )
+                        )
+                    }
+                }
+                if (eps.size > 1 && eps.any { it.bvid == bvid }) {
+                    seasonEpisodes = eps
+                    seasonTitle = season.str("title").ifEmpty { "合集" }
+                    seasonUpdated = true
+                    if (items.getOrNull(currentPos)?.bvid == bvid && Prefs.stripMode == 0) {
+                        stripCycle = 0
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
         val h = rv.findViewHolderForAdapterPosition(pos) as? FeedAdapter.VH ?: return
         adapter.bindInfo(h, upd)
+        if (seasonUpdated && items.getOrNull(currentPos)?.bvid == bvid) {
+            loadStrip(h, items.getOrNull(currentPos) ?: upd)
+        }
     }
 
     private fun loadUpVideos(holder: FeedAdapter.VH, item: VideoItem) {
@@ -1339,10 +1481,32 @@ class FeedActivity : Activity() {
             FeedAdapter.A_STRIP_TOGGLE -> {
                 val h = activeHolder() ?: return
                 val it = items.getOrNull(currentPos) ?: return
-                Prefs.stripMode = if (Prefs.stripMode == 0) 1 else 0
+                val hasSeason = seasonEpisodes.size > 1 && seasonEpisodes.any { e -> e.bvid == it.bvid }
+                var m = currentStripMode(it)
+                m = if (hasSeason) (m + 1) % 3 else if (m == 1) 2 else 1
+                stripCycle = m
+                Prefs.stripMode = if (m == 2) 1 else 0
+                updateStripTag(h)
+                when (m) {
+                    0 -> showSeasonStrip(h, it.bvid)
+                    1 -> fallbackRelated(h, it.bvid)
+                    else -> loadUpVideos(h, it)
+                }
+                showHint("横条：" + when (m) { 0 -> "合集"; 1 -> "相关推荐"; else -> "UP 主投稿" })
+                return
+            }
+            FeedAdapter.A_COIN -> {
+                showCoinDialog()
+                return
+            }
+            FeedAdapter.A_UP_AVATAR -> {
+                stripCycle = 2
+                Prefs.stripMode = 1
+                val h = activeHolder() ?: return
+                val it = items.getOrNull(currentPos) ?: return
                 updateStripTag(h)
                 loadStrip(h, it)
-                showHint(if (Prefs.stripMode == 0) "横条：相关推荐（已记住）" else "横条：UP 主投稿（已记住）")
+                showHint("横条：UP 主投稿")
                 return
             }
             FeedAdapter.A_RELATED -> {
@@ -1525,13 +1689,154 @@ class FeedActivity : Activity() {
         items[pos] = upd
     }
 
-    private fun tripleAll() {
+    private fun startShake(vararg views: View) {
+        stopShake()
+        for (v in views) {
+            try {
+                val a = android.animation.ObjectAnimator.ofFloat(v, "rotation", -8f, 8f)
+                a.duration = 110
+                a.repeatCount = android.animation.ValueAnimator.INFINITE
+                a.repeatMode = android.animation.ValueAnimator.REVERSE
+                a.start()
+                shakeAnims.add(a)
+                shakeViews.add(v)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun stopShake() {
+        try {
+            for (a in shakeAnims) a.cancel()
+        } catch (_: Exception) {
+        }
+        shakeAnims.clear()
+        for (v in shakeViews) {
+            try {
+                v.rotation = 0f
+            } catch (_: Exception) {
+            }
+        }
+        shakeViews.clear()
+    }
+
+    private fun showCoinDialog() {
         val item = items.getOrNull(currentPos) ?: return
         if (!Api.isLogin()) {
-            showHint("登录后可长按 OK 一键三连")
+            showHint("请先登录后再投币")
+            return
+        }
+        if (item.aid <= 0L) {
+            showHint("视频信息加载中，请稍候")
+            return
+        }
+        if (adapter.coined.contains(item.bvid)) {
+            showHint("已经投过币啦")
+            return
+        }
+        AlertDialog.Builder(this, R.style.AppDialog)
+            .setTitle("投币")
+            .setItems(arrayOf("投 1 个币", "投 2 个币")) { _, which ->
+                coinAction(which + 1, false)
+            }
+            .show()
+    }
+
+    private fun quickCoin() {
+        val item = items.getOrNull(currentPos) ?: return
+        if (!Api.isLogin()) {
+            showHint("请先登录后再投币")
             return
         }
         if (item.aid <= 0L) return
+        if (adapter.coined.contains(item.bvid)) {
+            showHint("已经投过币啦")
+            return
+        }
+        coinAction(1, true)
+    }
+
+    private fun coinAction(count: Int, shake: Boolean) {
+        val item = items.getOrNull(currentPos) ?: return
+        if (item.aid <= 0L) return
+        val pos = currentPos
+        if (shake) activeHolder()?.let { startShake(it.btnCoin) }
+        scope.launch {
+            try {
+                Api.coin(item.aid, count)
+                adapter.coined.add(item.bvid)
+                bumpCount(pos, FeedAdapter.A_COIN, count)
+                refreshActive(item.bvid)
+                showHint("已投 " + count + " 个币")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showHint(e.message ?: "投币失败")
+            } finally {
+                if (shake) stopShake()
+            }
+        }
+    }
+
+    private fun showFavFolderChooser() {
+        val item = items.getOrNull(currentPos) ?: return
+        if (!Api.isLogin()) {
+            showHint("请先登录后再收藏")
+            return
+        }
+        if (item.aid <= 0L) return
+        val bvid = item.bvid
+        val aid = item.aid
+        scope.launch {
+            val folders = try {
+                Api.favFolders()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            if (folders.isEmpty()) {
+                showHint("没有找到收藏夹")
+                return@launch
+            }
+            val labels = folders.map { it.title + "（" + it.count + "）" }.toTypedArray()
+            AlertDialog.Builder(this@FeedActivity, R.style.AppDialog)
+                .setTitle("选择收藏夹")
+                .setItems(labels) { _, which ->
+                    val f = folders[which]
+                    scope.launch {
+                        try {
+                            Api.fav(aid, f.id, true)
+                            val was = adapter.faved.contains(bvid)
+                            adapter.faved.add(bvid)
+                            favFolderIdCache = f.id
+                            folderIds[bvid] = f.id
+                            if (!was) {
+                                val p = items.indexOfFirst { it.bvid == bvid }
+                                if (p >= 0) bumpCount(p, FeedAdapter.A_FAV, +1)
+                            }
+                            refreshActive(bvid)
+                            showHint("已收藏到「" + f.title + "」")
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            showHint(e.message ?: "收藏失败")
+                        }
+                    }
+                }
+                .show()
+        }
+    }
+
+    private fun tripleAll() {
+        val item = items.getOrNull(currentPos) ?: return
+        if (!Api.isLogin()) {
+            showHint("登录后可长按点赞一键三连")
+            return
+        }
+        if (item.aid <= 0L) return
+        val h = activeHolder()
+        if (h != null) startShake(h.btnLike, h.btnCoin, h.btnFav)
         scope.launch {
             try {
                 val bvid = item.bvid
@@ -1563,6 +1868,8 @@ class FeedActivity : Activity() {
                 throw e
             } catch (e: Exception) {
                 showHint(e.message ?: "三连失败")
+            } finally {
+                stopShake()
             }
         }
     }
@@ -1589,9 +1896,7 @@ class FeedActivity : Activity() {
         val h = activeHolder() ?: return
         h.overlay.visibility = View.VISIBLE
         overlayVisible = true
-        if (focusAction) h.btnLike.requestFocus() else {
-            h.seekBar.requestFocus()
-        }
+        h.seekBar.requestFocus()
         scheduleHideOverlay()
     }
 
@@ -1657,6 +1962,8 @@ class FeedActivity : Activity() {
 
     private fun buildPanel() {
         panel = LinearLayout(this)
+        panel.clipChildren = false
+        panel.clipToPadding = false
         panel.orientation = LinearLayout.VERTICAL
         panel.setBackgroundResource(R.drawable.bg_panel)
         panel.setPadding(dp(12), dp(12), dp(12), dp(14))
@@ -1842,6 +2149,30 @@ class FeedActivity : Activity() {
 
     private fun showEpisodesMenu() {
         val item = items.getOrNull(currentPos) ?: return
+        if (seasonEpisodes.size > 1) {
+            val curIdx = seasonEpisodes.indexOfFirst { it.bvid == item.bvid }
+            val labels = seasonEpisodes.mapIndexed { i, ep ->
+                (if (i == curIdx) "▶ " else "") + (i + 1) + ". " + ep.title
+            }.toTypedArray()
+            AlertDialog.Builder(this, R.style.AppDialog)
+                .setTitle(seasonTitle.ifEmpty { "合集" })
+                .setItems(labels) { _, which ->
+                    val ep = seasonEpisodes.getOrNull(which) ?: return@setItems
+                    if (ep.bvid == item.bvid) return@setItems
+                    val existing = items.indexOfFirst { it.bvid == ep.bvid }
+                    if (existing >= 0) {
+                        jumpTo(existing)
+                    } else {
+                        val at = (currentPos + 1).coerceAtMost(items.size)
+                        items.add(at, ep)
+                        adapter.notifyItemInserted(at)
+                        listAdapter.notifyItemInserted(at)
+                        rv.post { jumpTo(at) }
+                    }
+                }
+                .show()
+            return
+        }
         scope.launch {
             val pages = try {
                 Api.videoDetail(item.bvid).arr("pages").objects()
@@ -1946,6 +2277,15 @@ class FeedActivity : Activity() {
         if (event.action == KeyEvent.ACTION_UP) {
             if (isOkKey(k)) {
                 if (panelVisible || listVisible) return super.dispatchKeyEvent(event)
+                if (pressedKind != -1) {
+                    handler.removeCallbacks(btnLongRunnable)
+                    val fired = btnLongFired
+                    val kind = pressedKind
+                    pressedKind = -1
+                    btnLongFired = false
+                    if (!fired) handleAction(kind, currentPos)
+                    return true
+                }
                 handler.removeCallbacks(longPressTask)
                 if (!overlayVisible) {
                     if (!okLongFired) togglePlay()
@@ -2020,6 +2360,23 @@ class FeedActivity : Activity() {
                 }
                 if (isControlFocused()) {
                     scheduleHideOverlay()
+                    if (isOkKey(k)) {
+                        val f = currentFocus
+                        val kind = when (f?.id) {
+                            R.id.btnLike -> FeedAdapter.A_LIKE
+                            R.id.btnCoin -> FeedAdapter.A_COIN
+                            R.id.btnFav -> FeedAdapter.A_FAV
+                            else -> -1
+                        }
+                        if (kind != -1) {
+                            if (event.repeatCount == 0) {
+                                pressedKind = kind
+                                btnLongFired = false
+                                handler.postDelayed(btnLongRunnable, 550)
+                            }
+                            return true
+                        }
+                    }
                     return super.dispatchKeyEvent(event)
                 }
                 if (isOkKey(k)) {
@@ -2122,6 +2479,7 @@ class FeedActivity : Activity() {
             recreate()
             return
         }
+        updateAccountPill()
         handler.post(ticker)
         if (wasPlaying) player.play()
         val h = activeHolder()
