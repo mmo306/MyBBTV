@@ -106,6 +106,10 @@ class FeedActivity : Activity() {
     private var detailJob: Job? = null
     private var stateJob: Job? = null
     private var upJob: Job? = null
+    private var subJob: Job? = null
+    private var subs: List<Triple<Float, Float, String>> = emptyList()
+    private var curCid = 0L
+    private var snapSubtitle = false
     private var relateJob: Job? = null
     private var dmCid = -1L
     private var curDurMs = 0L
@@ -144,6 +148,7 @@ class FeedActivity : Activity() {
                     h.tvTime.text = formatDuration(player.currentPosition / 1000) + " / " + formatDuration(dur / 1000)
                 }
                 h.btnPlayIcon.text = if (player.isPlaying) "❚❚" else "▶"
+                updateSubtitle(h)
             }
             handler.postDelayed(this, 500)
         }
@@ -188,6 +193,15 @@ class FeedActivity : Activity() {
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    scheduleHideOverlay()
+                } else if (player.playbackState == Player.STATE_READY && attachedPos >= 0) {
+                    // 暂停（任意方式）时显示控件层
+                    showOverlay(false)
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (!usingDurl) {
                     val h = activeHolder()
@@ -202,6 +216,14 @@ class FeedActivity : Activity() {
         adapter = FeedAdapter(items, object : FeedAdapter.Listener {
             override fun onAction(kind: Int, pos: Int) {
                 handleAction(kind, pos)
+            }
+
+            override fun onSeek(deltaMs: Long) {
+                seekBy(deltaMs)
+            }
+
+            override fun onTogglePlay() {
+                togglePlay()
             }
         })
 
@@ -364,6 +386,7 @@ class FeedActivity : Activity() {
         currentPos = pos
         applyViewConfig(holder)
         holder.danmaku.positionProvider = { player.currentPosition }
+        holder.playerView.setUseController(false)
         holder.playerView.player = player
         holder.poster.visibility = View.VISIBLE
         holder.seekBar.progress = 0
@@ -439,7 +462,9 @@ class FeedActivity : Activity() {
         dmJob?.cancel()
         detailJob?.cancel()
         dmCid = -1L
+        subs = emptyList()
         holder.danmaku.clear()
+        holder.tvSubtitle.visibility = View.GONE
         holder.tvLoadingBox.visibility = View.VISIBLE
         holder.tvLoading.text = "加载中…"
         holder.poster.visibility = View.VISIBLE
@@ -464,6 +489,7 @@ class FeedActivity : Activity() {
                 }
                 usingDurl = data.dash == null
                 curDurMs = data.durationMs
+                curCid = cid
                 if (items.getOrNull(currentPos)?.bvid == item.bvid && item.cid != cid) {
                     items[currentPos] = item.copy(cid = cid)
                 }
@@ -472,6 +498,7 @@ class FeedActivity : Activity() {
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
                 loadDanmaku(holder, cid, data.durationMs)
+                loadSubtitles(holder, item, cid)
                 loadDetail(item)
             } catch (e: CancellationException) {
                 throw e
@@ -506,6 +533,48 @@ class FeedActivity : Activity() {
                 throw e
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun loadSubtitles(holder: FeedAdapter.VH, item: VideoItem, cid: Long) {
+        subJob?.cancel()
+        subs = emptyList()
+        holder.tvSubtitle.visibility = View.GONE
+        if (!Prefs.subtitleOn || cid <= 0L) return
+        subJob = scope.launch {
+            try {
+                val urls = Api.subtitleUrls(item.bvid, cid)
+                if (urls.isEmpty()) return@launch
+                var got: List<Triple<Float, Float, String>> = emptyList()
+                for (u in urls.take(3)) {
+                    try {
+                        got = Api.subtitleBody(u)
+                        if (got.isNotEmpty()) break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+                if (items.getOrNull(currentPos)?.bvid == item.bvid) subs = got
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun updateSubtitle(h: FeedAdapter.VH) {
+        if (!Prefs.subtitleOn || subs.isEmpty()) {
+            if (h.tvSubtitle.visibility != View.GONE) h.tvSubtitle.visibility = View.GONE
+            return
+        }
+        val sec = player.currentPosition / 1000f
+        val sub = subs.firstOrNull { sec >= it.first && sec < it.second }
+        if (sub != null) {
+            if (h.tvSubtitle.text != sub.third) h.tvSubtitle.text = sub.third
+            if (h.tvSubtitle.visibility != View.VISIBLE) h.tvSubtitle.visibility = View.VISIBLE
+        } else if (h.tvSubtitle.visibility != View.GONE) {
+            h.tvSubtitle.visibility = View.GONE
         }
     }
 
@@ -663,6 +732,7 @@ class FeedActivity : Activity() {
     private fun syncAdapterState() {
         adapter.autoNextOn = Prefs.autoNext
         adapter.danmakuOn = Prefs.danmakuOn
+        adapter.subtitleOn = Prefs.subtitleOn
         adapter.speedText = speedLabel()
         adapter.qualityText = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
     }
@@ -697,7 +767,18 @@ class FeedActivity : Activity() {
                 return
             }
             FeedAdapter.A_SUBTITLE -> {
-                showHint("字幕功能暂未支持")
+                Prefs.subtitleOn = !Prefs.subtitleOn
+                syncAdapterState()
+                refreshActive(items.getOrNull(currentPos)?.bvid ?: "")
+                val h = activeHolder()
+                if (!Prefs.subtitleOn) {
+                    h?.tvSubtitle?.visibility = View.GONE
+                    showHint("字幕已关闭")
+                } else {
+                    val it = items.getOrNull(currentPos)
+                    if (h != null && it != null && subs.isEmpty()) loadSubtitles(h, it, curCid)
+                    showHint("字幕已开启")
+                }
                 return
             }
             FeedAdapter.A_SPEED -> {
@@ -1235,7 +1316,11 @@ class FeedActivity : Activity() {
                 return super.dispatchKeyEvent(event)
             }
             if (overlayVisible) {
-                if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_MENU) {
+                if (k == KeyEvent.KEYCODE_BACK) {
+                    finish()
+                    return true
+                }
+                if (k == KeyEvent.KEYCODE_MENU) {
                     hideOverlay()
                     return true
                 }
@@ -1311,7 +1396,8 @@ class FeedActivity : Activity() {
                     return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
-                    finish()
+                    showOverlay(false)
+                    showHint("再按返回键退出全屏")
                     return true
                 }
             }
@@ -1333,6 +1419,7 @@ class FeedActivity : Activity() {
         snapOpacity = Prefs.danmakuOpacity
         snapBlock = Prefs.danmakuBlock
         snapProgress = Prefs.alwaysProgress
+        snapSubtitle = Prefs.subtitleOn
     }
 
     override fun onPause() {
@@ -1358,6 +1445,13 @@ class FeedActivity : Activity() {
                 playCache.clear()
                 items.getOrNull(currentPos)?.let { playItem(it, h) }
             } else {
+                if (snapSubtitle != Prefs.subtitleOn) {
+                    if (Prefs.subtitleOn) {
+                        items.getOrNull(currentPos)?.let { loadSubtitles(h, it, curCid) }
+                    } else {
+                        h.tvSubtitle.visibility = View.GONE
+                    }
+                }
                 val dmToggled = snapDanmaku != Prefs.danmakuOn
                 if (dmToggled) {
                     dmCid = -1L

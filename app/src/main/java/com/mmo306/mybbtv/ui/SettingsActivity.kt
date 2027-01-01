@@ -113,7 +113,7 @@ class SettingsActivity : Activity() {
         addRow("播放器设置", "播放方式、自动连播、画面尺寸、进度条常显") { renderPlayer() }
         addRow("弹幕设置", "显示区域占比（默认 20%）、字号、彩色、不透明度、屏蔽词、开关") { renderDanmaku() }
         addRow("外观设置", "界面缩放") { renderAppearance() }
-        addRow("其它设置", "清除图片缓存、WebDAV、关于与致谢、退出登录") { renderOther() }
+        addRow("其它设置", "清除图片缓存、关于与致谢、退出登录") { renderOther() }
         addRow(
             "切换账号",
             if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录，按 OK 扫码登录"
@@ -299,9 +299,6 @@ class SettingsActivity : Activity() {
             } catch (_: Exception) {
             }
             Toast.makeText(this, "已清除图片缓存", Toast.LENGTH_SHORT).show()
-        }
-        addRow("WebDAV 同步", "电视版暂不支持 WebDAV 同步") {
-            Toast.makeText(this, "WebDAV 同步暂未支持", Toast.LENGTH_SHORT).show()
         }
         addRow("关于与致谢", "版本 2.0.0 · 接口逻辑参考 PiliPlus") { showAbout() }
         addRow("退出登录", if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录") {

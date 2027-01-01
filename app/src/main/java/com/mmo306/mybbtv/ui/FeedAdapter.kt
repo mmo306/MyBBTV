@@ -27,6 +27,8 @@ class FeedAdapter(
 
     interface Listener {
         fun onAction(kind: Int, pos: Int)
+        fun onSeek(deltaMs: Long)
+        fun onTogglePlay()
     }
 
     companion object {
@@ -54,6 +56,7 @@ class FeedAdapter(
 
     var autoNextOn: Boolean = true
     var danmakuOn: Boolean = true
+    var subtitleOn: Boolean = true
     var speedText: String = "1.0X"
     var qualityText: String = "1080P 高清"
 
@@ -61,6 +64,7 @@ class FeedAdapter(
         val poster: ImageView = view.findViewById(R.id.poster)
         val playerView: PlayerView = view.findViewById(R.id.playerView)
         val danmaku: DanmakuView = view.findViewById(R.id.danmakuView)
+        val tvSubtitle: TextView = view.findViewById(R.id.tvSubtitle)
         val overlay: View = view.findViewById(R.id.overlay)
         val tvTitle: TextView = view.findViewById(R.id.tvTitle)
         val tvMeta: TextView = view.findViewById(R.id.tvMeta)
@@ -102,6 +106,30 @@ class FeedAdapter(
         bindButton(vh.btnSpeed, A_SPEED)
         bindButton(vh.btnQuality, A_QUALITY)
         bindButton(vh.btnSettings, A_SETTINGS)
+        vh.seekBar.setOnFocusChangeListener { v, focused ->
+            v.animate().scaleY(if (focused) 2.4f else 1f).setDuration(110).start()
+        }
+        vh.seekBar.setOnKeyListener { _, keyCode, event ->
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        listener?.onSeek(-10_000)
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        listener?.onSeek(10_000)
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                    android.view.KeyEvent.KEYCODE_ENTER,
+                    android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        listener?.onTogglePlay()
+                        true
+                    }
+                    else -> false
+                }
+            } else false
+        }
         vh.relatedAdapter = UpVideoAdapter { idx -> listener?.onAction(A_RELATED, idx) }
         vh.rvRelated.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
         vh.rvRelated.adapter = vh.relatedAdapter
@@ -121,8 +149,11 @@ class FeedAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         holder.playerView.player = null
+        holder.playerView.setUseController(false)
         holder.danmaku.clear()
         holder.overlay.visibility = View.GONE
+        holder.tvSubtitle.visibility = View.GONE
+        holder.tvSubtitle.text = ""
         holder.seekBar.progress = 0
         holder.progressAlways.progress = 0
         holder.progressAlways.visibility = if (Prefs.alwaysProgress) View.VISIBLE else View.GONE
@@ -161,6 +192,7 @@ class FeedAdapter(
             btnFollow.isSelected = followed.contains(bvid)
             btnFollow.text = if (followed.contains(bvid)) "已" else "+"
             btnDanmaku.isSelected = danmakuOn
+            btnSubtitle.isSelected = subtitleOn
             btnAuto.isSelected = autoNextOn
             btnAuto.text = if (autoNextOn) "自动连播 开" else "自动连播 关"
             btnSpeed.text = speedText

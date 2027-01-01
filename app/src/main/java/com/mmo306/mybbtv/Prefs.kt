@@ -78,6 +78,10 @@ object Prefs {
         get() = sp.getInt("app_scale", 100)
         set(v) = sp.edit().putInt("app_scale", v.coerceIn(80, 130)).apply()
 
+    var subtitleOn: Boolean
+        get() = sp.getBoolean("subtitle_on", true)
+        set(v) = sp.edit().putBoolean("subtitle_on", v).apply()
+
     var pageSize: Int
         get() = sp.getInt("page_size", 10)
         set(v) = sp.edit().putInt("page_size", v.coerceIn(5, 20)).apply()

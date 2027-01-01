@@ -22,6 +22,24 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <TextView
+        android:id="@+id/tvSubtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="150dp"
+        android:layout_marginStart="160dp"
+        android:layout_marginEnd="160dp"
+        android:gravity="center"
+        android:maxLines="2"
+        android:shadowColor="#FF000000"
+        android:shadowDy="3"
+        android:shadowRadius="6"
+        android:textColor="#FFFFFFFF"
+        android:textSize="19sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <ProgressBar
         android:id="@+id/progressAlways"
         style="?android:attr/progressBarStyleHorizontal"
@@ -152,10 +170,13 @@
                     android:layout_marginStart="8dp"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:focusable="false"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
                     android:max="1000"
                     android:paddingStart="6dp"
+                    android:paddingTop="8dp"
                     android:paddingEnd="6dp"
+                    android:paddingBottom="8dp"
                     android:progressBackgroundTint="#55FFFFFF"
                     android:progressTint="@color/pink"
                     android:splitTrack="false"

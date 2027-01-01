@@ -532,6 +532,41 @@ object Api {
         return true
     }
 
+    // ---------------- subtitles ----------------
+
+    /** 取字幕地址（按语言优先级排序） */
+    suspend fun subtitleUrls(bvid: String, cid: Long): List<String> {
+        val r = api(
+            "https://api.bilibili.com", "/x/player/wbi/v2",
+            mapOf("bvid" to bvid, "cid" to cid.toString()),
+            signed = true
+        )
+        if (r.int("code") != 0) return emptyList()
+        val list = r.obj("data").obj("subtitle").arr("subtitles").objects()
+        val urls = ArrayList<String>()
+        for (j in list) {
+            var u = j.str("subtitle_url")
+            if (u.isEmpty()) continue
+            if (u.startsWith("//")) u = "https:" + u
+            if (!urls.contains(u)) urls.add(u)
+        }
+        return urls
+    }
+
+    /** 字幕内容：from/to 秒，content 文本 */
+    suspend fun subtitleBody(url: String): List<Triple<Float, Float, String>> {
+        val root = getJson(url)
+        val body = root.arr("body").objects()
+        val out = ArrayList<Triple<Float, Float, String>>()
+        for (j in body) {
+            val from = j.get("from")?.takeIf { it.isJsonPrimitive }?.asFloat ?: continue
+            val to = j.get("to")?.takeIf { it.isJsonPrimitive }?.asFloat ?: continue
+            val text = j.str("content").replace("\n", " ").trim()
+            if (text.isNotEmpty()) out.add(Triple(from, to, text))
+        }
+        return out
+    }
+
     // ---------------- login ----------------
 
     suspend fun qrGenerate(): Pair<String, String> {
