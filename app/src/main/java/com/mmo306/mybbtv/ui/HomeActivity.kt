@@ -2,13 +2,10 @@ package com.mmo306.mybbtv.ui
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -85,6 +82,7 @@ class HomeActivity : Activity() {
     private lateinit var previewPlayerView: PlayerView
     private lateinit var previewPoster: ImageView
     private lateinit var pvLoading: TextView
+    private lateinit var pvLoadingBox: View
     private lateinit var tvPreviewLike: TextView
     private lateinit var rvTabs: RecyclerView
     private lateinit var tabAdapter: TabAdapter
@@ -125,6 +123,7 @@ class HomeActivity : Activity() {
         previewPlayerView = findViewById(R.id.previewPlayer)
         previewPoster = findViewById(R.id.previewPoster)
         pvLoading = findViewById(R.id.pvLoading)
+        pvLoadingBox = findViewById(R.id.pvLoadingBox)
         tvPreviewLike = findViewById(R.id.tvPreviewLike)
         rvTabs = findViewById(R.id.rvTabs)
         rvTabs.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
@@ -141,22 +140,19 @@ class HomeActivity : Activity() {
         findViewById<TextView>(R.id.btnAccount).setOnClickListener {
             startActivity(Intent(this, MineActivity::class.java))
         }
-        findViewById<TextView>(R.id.btnOriginal).setOnClickListener {
-            items.getOrNull(previewPos)?.let { openOriginal(it) }
-        }
 
-        player = ExoPlayer.Builder(this).build()
+        player = PlayerSources.newPlayer(this)
         previewPlayerView.player = player
         previewPlayerView.setUseController(false)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_READY -> {
-                        pvLoading.visibility = View.GONE
+                        pvLoadingBox.visibility = View.GONE
                         previewPoster.visibility = View.GONE
                     }
                     Player.STATE_BUFFERING -> {
-                        pvLoading.visibility = View.VISIBLE
+                        pvLoadingBox.visibility = View.VISIBLE
                         pvLoading.text = "缓冲中…"
                     }
                     Player.STATE_ENDED -> if (Prefs.autoNext) focusNext()
@@ -258,7 +254,7 @@ class HomeActivity : Activity() {
         loadingMore = false
         noMore = false
         previewPos = -1
-        pvLoading.visibility = View.VISIBLE
+        pvLoadingBox.visibility = View.VISIBLE
         pvLoading.text = "加载中…"
         val tab = tabs[index]
         job = scope.launch {
@@ -272,7 +268,7 @@ class HomeActivity : Activity() {
                     }
                 }
                 if (list.isEmpty()) {
-                    pvLoading.visibility = View.VISIBLE
+                    pvLoadingBox.visibility = View.VISIBLE
                     pvLoading.text = "暂无内容"
                     return@launch
                 }
@@ -281,7 +277,7 @@ class HomeActivity : Activity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                pvLoading.visibility = View.VISIBLE
+                pvLoadingBox.visibility = View.VISIBLE
                 pvLoading.text = "加载失败：${e.message ?: "网络异常"}"
             }
         }
@@ -333,7 +329,7 @@ class HomeActivity : Activity() {
 
     private fun playPreview(item: VideoItem, forceDurl: Boolean = false) {
         playJob?.cancel()
-        pvLoading.visibility = View.VISIBLE
+        pvLoadingBox.visibility = View.VISIBLE
         pvLoading.text = "加载中…"
         previewPoster.visibility = View.VISIBLE
         playJob = scope.launch {
@@ -363,7 +359,7 @@ class HomeActivity : Activity() {
                     playCache[item.bvid] = CachedPlay(data, cid)
                     while (playCache.size > 3) playCache.remove(playCache.keys.first())
                 }
-                player.setMediaSource(PlayerSources.build(data), true)
+                player.setMediaSource(PlayerSources.build(data, Prefs.line == 1), true)
                 player.prepare()
                 player.playWhenReady = true
             } catch (e: CancellationException) {
@@ -375,12 +371,12 @@ class HomeActivity : Activity() {
     }
 
     private fun showPreviewError(error: PlaybackException) {
-        pvLoading.visibility = View.VISIBLE
+        pvLoadingBox.visibility = View.VISIBLE
         pvLoading.text = "播放失败：${error.errorCodeName}"
     }
 
     private fun showPreviewErrorMsg(e: Exception) {
-        pvLoading.visibility = View.VISIBLE
+        pvLoadingBox.visibility = View.VISIBLE
         pvLoading.text = "加载失败：${e.message ?: "网络异常"}"
     }
 
@@ -430,20 +426,6 @@ class HomeActivity : Activity() {
     private fun openFullscreen(pos: Int) {
         if (items.isEmpty()) return
         FeedActivity.start(this, items, pos.coerceIn(0, items.size - 1), tabs[currentTab].name)
-    }
-
-    private fun openOriginal(item: VideoItem) {
-        val url = "https://www.bilibili.com/video/" + item.bvid
-        try {
-            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("bilibili", url))
-        } catch (_: Exception) {
-        }
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: Exception) {
-            AlertDialog.Builder(this).setTitle("原片链接").setMessage(url).setPositiveButton("知道了", null).show()
-        }
     }
 
     private fun showMenu() {

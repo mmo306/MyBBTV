@@ -14,7 +14,7 @@ object MpdBuilder {
 
     private val NORMAL_AUDIO_IDS = setOf(30216, 30232, 30280)
 
-    fun build(dash: JsonObject, desiredQn: Int, fallbackDurationSec: Long): String {
+    fun build(dash: JsonObject, desiredQn: Int, fallbackDurationSec: Long, preferBackup: Boolean = false, preferCodec: Int = 0): String {
         val videos = dash.arr("video").objects()
         val audios = dash.arr("audio").objects()
         if (videos.isEmpty()) throw IOException("无视频流")
@@ -22,7 +22,10 @@ object MpdBuilder {
         val pool = videos.filter { it.int("id") == desiredQn }.ifEmpty { videos }
         val bestId = pool.maxOf { it.int("id") }
         val same = pool.filter { it.int("id") == bestId }
-        val v = same.firstOrNull { it.int("codecid") == 7 } ?: same.first()
+        val v = when (preferCodec) {
+            2 -> same.firstOrNull { it.int("codecid") == 12 } ?: same.firstOrNull { it.int("codecid") == 7 } ?: same.first()
+            else -> same.firstOrNull { it.int("codecid") == 7 } ?: same.firstOrNull { it.int("codecid") == 12 } ?: same.first()
+        }
 
         val audioPool1 = audios.filter { it.int("id") in NORMAL_AUDIO_IDS }
         val audioPool2 = if (audioPool1.isEmpty()) audios.filter { it.int("id") < 30250 } else audioPool1
@@ -51,7 +54,7 @@ object MpdBuilder {
         val fr = v.str("frameRate").ifEmpty { v.str("frame_rate") }
         if (fr.isNotBlank()) sb.append(" frameRate=\"").append(esc(fr)).append("\"")
         sb.append(">\n")
-        appendBaseUrls(sb, v)
+        appendBaseUrls(sb, v, preferBackup)
         appendSegmentBase(sb, v)
         sb.append("      </Representation>\n")
         sb.append("    </AdaptationSet>\n")
@@ -63,7 +66,7 @@ object MpdBuilder {
             .append(" bandwidth=\"").append(a.long("bandwidth")).append("\"")
             .append(" codecs=\"").append(esc(a.str("codecs").ifEmpty { "mp4a.40.2" })).append("\"")
             .append(">\n")
-        appendBaseUrls(sb, a)
+        appendBaseUrls(sb, a, preferBackup)
         appendSegmentBase(sb, a)
         sb.append("      </Representation>\n")
         sb.append("    </AdaptationSet>\n")
@@ -72,16 +75,23 @@ object MpdBuilder {
         return sb.toString()
     }
 
-    private fun appendBaseUrls(sb: StringBuilder, stream: JsonObject) {
-        val urls = ArrayList<String>()
+    private fun appendBaseUrls(sb: StringBuilder, stream: JsonObject, preferBackup: Boolean) {
         val primary = stream.str("baseUrl").ifEmpty { stream.str("base_url") }
-        if (primary.isNotEmpty()) urls.add(primary)
-        val backups = if (stream.has("backupUrl")) stream.arr("backupUrl") else stream.arr("backup_url")
-        for (e in backups) {
+        val backups = ArrayList<String>()
+        val arr = if (stream.has("backupUrl")) stream.arr("backupUrl") else stream.arr("backup_url")
+        for (e in arr) {
             if (e.isJsonPrimitive) {
                 val u = e.asString
-                if (u.isNotEmpty() && !urls.contains(u)) urls.add(u)
+                if (u.isNotEmpty() && u != primary && !backups.contains(u)) backups.add(u)
             }
+        }
+        val urls = ArrayList<String>()
+        if (preferBackup) {
+            urls.addAll(backups)
+            if (primary.isNotEmpty()) urls.add(primary)
+        } else {
+            if (primary.isNotEmpty()) urls.add(primary)
+            urls.addAll(backups)
         }
         for (u in urls.take(3)) {
             sb.append("        <BaseURL>").append(esc(u)).append("</BaseURL>\n")

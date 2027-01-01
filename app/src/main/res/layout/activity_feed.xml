@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FF000000">
@@ -17,10 +18,10 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="150dp"
-        android:background="#BB000000"
-        android:paddingStart="22dp"
+        android:background="@drawable/bg_toast"
+        android:paddingStart="24dp"
         android:paddingTop="10dp"
-        android:paddingEnd="22dp"
+        android:paddingEnd="24dp"
         android:paddingBottom="10dp"
         android:textColor="#FFFFFFFF"
         android:textSize="18sp"

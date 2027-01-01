@@ -44,6 +44,20 @@ class DanmakuView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** 不透明度 0.2-1.0 */
+    var opacity: Float = 0.9f
+        set(value) {
+            field = value.coerceIn(0.2f, 1f)
+            invalidate()
+        }
+
+    /** 屏蔽词（逗号分隔） */
+    var blockWords: String = ""
+        set(value) {
+            field = value
+            buildLines()
+        }
+
     var positionProvider: () -> Long = { 0L }
     var playing: Boolean = true
     var danmakuEnabled: Boolean = true
@@ -95,9 +109,11 @@ class DanmakuView @JvmOverloads constructor(
         val area = height * areaRatio
         laneCount = max(1, (area / lh).toInt())
         val freeAt = LongArray(laneCount) { -1L }
+        val blocks = blockWords.split(",", "，").map { it.trim() }.filter { it.isNotEmpty() }
         val sorted = source.sortedBy { it.timeMs }
         for (d in sorted) {
             if (d.mode == 4 || d.mode == 5) continue
+            if (blocks.any { d.text.contains(it) }) continue
             val w = fillPaint.measureText(d.text)
             var lane = -1
             for (i in 0 until laneCount) {
@@ -148,7 +164,8 @@ class DanmakuView @JvmOverloads constructor(
             if (y > areaBottom + ts) continue
             val x = w - t * (w + l.width) / dur
             canvas.drawText(l.text, x, y, strokePaint)
-            fillPaint.color = if (colorful) (0xE6000000.toInt() or (l.color and 0xFFFFFF)) else 0xE6FFFFFF.toInt()
+            val alpha = (255 * opacity).toInt().coerceIn(30, 255) shl 24
+            fillPaint.color = alpha or (if (colorful) (l.color and 0xFFFFFF) else 0xFFFFFF)
             canvas.drawText(l.text, x, y, fillPaint)
         }
     }

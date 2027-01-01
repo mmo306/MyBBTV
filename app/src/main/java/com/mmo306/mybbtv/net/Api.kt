@@ -221,6 +221,64 @@ object Api {
         return r.obj("data").arr("archives").objects().map { parseVideo(it) }
     }
 
+    /** UP 主投稿视频（按发布时间倒序） */
+    suspend fun userVideos(mid: Long, ps: Int = 30): List<VideoItem> {
+        if (mid <= 0L) return emptyList()
+        var r = try {
+            api(
+                "https://api.bilibili.com", "/x/space/wbi/arc/search",
+                linkedMapOf(
+                    "mid" to mid.toString(),
+                    "ps" to ps.toString(),
+                    "tid" to "0",
+                    "pn" to "1",
+                    "keyword" to "",
+                    "order" to "pubdate",
+                    "platform" to "web",
+                    "web_location" to "1550101",
+                    "order_avoided" to "true",
+                    "dm_img_list" to "[]",
+                    "dm_img_str" to "V2ViR0wgMS4wIChPcGVuR0wgRVMgMi4wIENocm9taXVtKQ",
+                    "dm_cover_img_str" to "QU5HTEUgKEludGVsLCBJbnRlbChSKSBVSEQgR3JhcGhpY3MgNjMwLCBPcGVuR0wgNC41KUdvb2dsZSBJbmMuIChJbnRlbC",
+                    "dm_img_inter" to "{\"ds\":[],\"wh\":[0,0,0],\"of\":[0,0,0]}"
+                ),
+                signed = true
+            )
+        } catch (e: Exception) {
+            JsonObject()
+        }
+        if (r.int("code") != 0 || r.obj("data").obj("list").arr("vlist").size() == 0) {
+            // wbi 接口被风控时的兜底：非 wbi 空间投稿接口
+            r = try {
+                api(
+                    "https://api.bilibili.com", "/x/space/arc/search",
+                    linkedMapOf(
+                        "mid" to mid.toString(), "ps" to ps.toString(), "tid" to "0", "pn" to "1",
+                        "keyword" to "", "order" to "pubdate", "platform" to "web", "jsonp" to "jsonp"
+                    )
+                )
+            } catch (e: Exception) {
+                JsonObject()
+            }
+        }
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "获取 UP 主视频失败" })
+        val vlist = r.obj("data").obj("list").arr("vlist").objects()
+        return vlist.map { j ->
+            VideoItem(
+                bvid = j.str("bvid"),
+                aid = j.long("aid"),
+                title = j.str("title"),
+                cover = fixCover(j.str("pic")),
+                durationSec = parseDurationValue(j.get("length")),
+                ownerName = j.str("author"),
+                ownerMid = j.long("mid"),
+                viewCount = j.long("play"),
+                pubdate = j.long("created"),
+                badge = "UP"
+            )
+        }.sortedByDescending { it.pubdate }
+    }
+
     /** 相关推荐 */
     suspend fun related(bvid: String): List<VideoItem> {
         val r = api("https://api.bilibili.com", "/x/web-interface/archive/related", mapOf("bvid" to bvid))

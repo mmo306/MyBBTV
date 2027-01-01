@@ -4,14 +4,17 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
+import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.R
 import com.mmo306.mybbtv.coverUrl
+import com.mmo306.mybbtv.formatCount
 import com.mmo306.mybbtv.formatDuration
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.player.DanmakuView
@@ -49,7 +52,6 @@ class FeedAdapter(
     val followed = HashSet<String>()
     val disliked = HashSet<String>()
 
-    /** 由 Activity 同步的控件文本状态 */
     var autoNextOn: Boolean = true
     var danmakuOn: Boolean = true
     var speedText: String = "1.0X"
@@ -65,7 +67,6 @@ class FeedAdapter(
         val btnPlayIcon: TextView = view.findViewById(R.id.btnPlayIcon)
         val seekBar: SeekBar = view.findViewById(R.id.seekBar)
         val tvTime: TextView = view.findViewById(R.id.tvTime)
-        val btnOriginal: TextView = view.findViewById(R.id.btnOriginal)
         val btnSettings: TextView = view.findViewById(R.id.btnSettings)
         val btnAuto: TextView = view.findViewById(R.id.btnAuto)
         val btnSubtitle: TextView = view.findViewById(R.id.btnSubtitle)
@@ -78,8 +79,10 @@ class FeedAdapter(
         val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
         val btnEpisodes: TextView = view.findViewById(R.id.btnEpisodes)
         val rvRelated: RecyclerView = view.findViewById(R.id.rvRelated)
+        val progressAlways: ProgressBar = view.findViewById(R.id.progressAlways)
+        val tvLoadingBox: View = view.findViewById(R.id.tvLoadingBox)
         val tvLoading: TextView = view.findViewById(R.id.tvLoading)
-        lateinit var relatedAdapter: RelatedAdapter
+        lateinit var relatedAdapter: UpVideoAdapter
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -95,9 +98,8 @@ class FeedAdapter(
         bindButton(vh.btnSubtitle, A_SUBTITLE)
         bindButton(vh.btnSpeed, A_SPEED)
         bindButton(vh.btnQuality, A_QUALITY)
-        bindButton(vh.btnOriginal, A_ORIGINAL)
         bindButton(vh.btnSettings, A_SETTINGS)
-        vh.relatedAdapter = RelatedAdapter { idx -> listener?.onAction(A_RELATED, idx) }
+        vh.relatedAdapter = UpVideoAdapter { idx -> listener?.onAction(A_RELATED, idx) }
         vh.rvRelated.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
         vh.rvRelated.adapter = vh.relatedAdapter
         return vh
@@ -119,9 +121,11 @@ class FeedAdapter(
         holder.danmaku.clear()
         holder.overlay.visibility = View.GONE
         holder.seekBar.progress = 0
-        holder.tvLoading.visibility = View.GONE
+        holder.progressAlways.progress = 0
+        holder.progressAlways.visibility = if (Prefs.alwaysProgress) View.VISIBLE else View.GONE
+        holder.tvLoadingBox.visibility = View.GONE
         holder.poster.visibility = View.VISIBLE
-        holder.relatedAdapter.setAll(emptyList())
+        holder.relatedAdapter.setAll(emptyList(), "")
         holder.rvRelated.visibility = View.GONE
         holder.btnFollow.tag = position
         holder.btnLike.tag = position
@@ -133,7 +137,6 @@ class FeedAdapter(
         holder.btnSubtitle.tag = position
         holder.btnSpeed.tag = position
         holder.btnQuality.tag = position
-        holder.btnOriginal.tag = position
         holder.btnSettings.tag = position
         bindInfo(holder, item)
     }
@@ -144,50 +147,58 @@ class FeedAdapter(
         holder.tvTitle.text = item.title
         val meta = ArrayList<String>()
         meta.add("@" + item.ownerName.ifBlank { "UP主" })
-        if (item.viewCount > 0) meta.add(com.mmo306.mybbtv.formatCount(item.viewCount) + "播放")
-        if (item.danmakuCount > 0) meta.add(com.mmo306.mybbtv.formatCount(item.danmakuCount) + "弹幕")
+        if (item.viewCount > 0) meta.add(formatCount(item.viewCount) + "播放")
+        if (item.danmakuCount > 0) meta.add(formatCount(item.danmakuCount) + "弹幕")
         holder.tvMeta.text = meta.joinToString(" · ")
-        holder.btnAlso(holder, bvid)
-    }
-
-    private fun VH.btnAlso(holder: VH, bvid: String) {
-        btnLike.isSelected = liked.contains(bvid)
-        btnDislike.isSelected = disliked.contains(bvid)
-        btnFav.isSelected = faved.contains(bvid)
-        btnFollow.isSelected = followed.contains(bvid)
-        btnFollow.text = if (followed.contains(bvid)) "已追更" else "追更"
-        btnDanmaku.isSelected = danmakuOn
-        btnDanmaku.text = if (danmakuOn) "弹幕 开" else "弹幕 关"
-        btnAuto.isSelected = autoNextOn
-        btnAuto.text = if (autoNextOn) "自动连播 开" else "自动连播 关"
-        btnSpeed.text = speedText
-        btnQuality.text = qualityText
+        with(holder) {
+            btnLike.isSelected = liked.contains(bvid)
+            btnDislike.isSelected = disliked.contains(bvid)
+            btnFav.isSelected = faved.contains(bvid)
+            btnFollow.isSelected = followed.contains(bvid)
+            btnFollow.text = if (followed.contains(bvid)) "已追更" else "追更"
+            btnDanmaku.isSelected = danmakuOn
+            btnDanmaku.text = if (danmakuOn) "弹幕 开" else "弹幕 关"
+            btnAuto.isSelected = autoNextOn
+            btnAuto.text = if (autoNextOn) "自动连播 开" else "自动连播 关"
+            btnSpeed.text = speedText
+            btnQuality.text = qualityText
+            progressAlways.visibility = if (Prefs.alwaysProgress) View.VISIBLE else View.GONE
+        }
     }
 
     override fun getItemCount(): Int = items.size
 }
 
-/** 全屏底部相关推荐缩略图 */
-class RelatedAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<RelatedAdapter.VH>() {
+/** 全屏底部横条：当前 UP 主的其他视频，按发布时间倒序，当前视频描边高亮 */
+class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<UpVideoAdapter.VH>() {
 
     val items = ArrayList<VideoItem>()
+    private var currentBvid = ""
 
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
         val cover: ImageView = view.findViewById(R.id.cover)
         val dur: TextView = view.findViewById(R.id.dur)
     }
 
-    fun setAll(list: List<VideoItem>) {
+    fun setAll(list: List<VideoItem>, current: String) {
         items.clear()
         items.addAll(list)
+        currentBvid = current
         notifyDataSetChanged()
     }
+
+    fun setCurrent(bvid: String) {
+        if (bvid == currentBvid) return
+        currentBvid = bvid
+        notifyDataSetChanged()
+    }
+
+    fun currentIndex(): Int = items.indexOfFirst { it.bvid == currentBvid }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_related, parent, false)
         val vh = VH(v)
         v.setOnFocusChangeListener { view, focused ->
-            view.isSelected = focused
             val s = if (focused) 1.08f else 1f
             view.animate().scaleX(s).scaleY(s).setDuration(110).start()
             view.translationZ = if (focused) 10f else 0f
@@ -200,6 +211,7 @@ class RelatedAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
         val item = items[position]
         holder.cover.load(coverUrl(item.cover, "@360w_200h_1c")) { crossfade(true) }
         holder.dur.text = if (item.durationSec > 0) formatDuration(item.durationSec) else ""
+        holder.view.isSelected = item.bvid == currentBvid
     }
 
     override fun getItemCount(): Int = items.size

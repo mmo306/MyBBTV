@@ -111,7 +111,7 @@ class MineActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 MyBBTV")
             .setMessage(
-                "版本：1.3.0\n\n" +
+                "版本：2.0.0\n\n" +
                     "界面与交互参考云视听小电视；数据来自 B站 Web 端接口。\n\n" +
                     "接口调用方式与签名逻辑参考并致谢开源项目 PiliPlus：\n" +
                     "https://github.com/bggRGjQaUbCoE/PiliPlus\n\n" +

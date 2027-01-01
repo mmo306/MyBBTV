@@ -2,18 +2,20 @@ package com.mmo306.mybbtv.ui
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -47,9 +49,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 /**
- * 全屏播放（云视听小电视式）：
- * 控件层默认隐藏，按菜单键唤起并聚焦「赞」；
- * 长按 OK 一键三连；上下键切换视频；返回键回到列表。
+ * 全屏播放（云视听小电视式）：控件层默认隐藏，菜单键/暂停时显示。
  */
 class FeedActivity : Activity() {
 
@@ -66,6 +66,7 @@ class FeedActivity : Activity() {
             127 to "自动", 120 to "4K 超清", 80 to "1080P 高清", 64 to "720P 高清",
             32 to "480P 清晰", 16 to "360P 流畅"
         )
+        private val PLAY_MODES = arrayOf("自动连播", "单集循环", "列表循环", "播完暂停", "播完退出")
 
         fun start(ctx: Context, items: List<VideoItem>? = null, index: Int = 0, title: String = "") {
             val i = Intent(ctx, FeedActivity::class.java)
@@ -78,12 +79,14 @@ class FeedActivity : Activity() {
 
     private data class CachedPlay(val data: PlayData, val cid: Long)
 
+    private lateinit var root: FrameLayout
     private lateinit var rv: RecyclerView
     private lateinit var tvHint: TextView
     private lateinit var adapter: FeedAdapter
     private lateinit var snap: PagerSnapHelper
     private lateinit var player: ExoPlayer
     private lateinit var lm: LinearLayoutManager
+    private lateinit var panel: LinearLayout
 
     private val items = ArrayList<VideoItem>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -91,6 +94,7 @@ class FeedActivity : Activity() {
     private val playCache = LinkedHashMap<String, CachedPlay>()
     private val preloading = HashSet<String>()
     private val folderIds = HashMap<String, Long>()
+    private val upCache = HashMap<Long, List<VideoItem>>()
 
     private var freshIdx = 1
     private var loadingMore = false
@@ -101,23 +105,31 @@ class FeedActivity : Activity() {
     private var dmJob: Job? = null
     private var detailJob: Job? = null
     private var stateJob: Job? = null
-    private var relatedJob: Job? = null
+    private var upJob: Job? = null
     private var dmCid = -1L
     private var curDurMs = 0L
     private var usingDurl = false
     private var wasPlaying = false
     private var fromList = false
     private var overlayVisible = false
+    private var panelVisible = false
+    private var panelPage = 0
     private var okLongFired = false
     private var wasLoggedIn = false
+    private var speed = 1f
+
+    // 设置快照（用于从设置页返回时比对）
     private var snapQn = -1
+    private var snapLine = -1
+    private var snapCodec = -1
     private var snapArea = -1
     private var snapColor = false
     private var snapSize = -1
     private var snapFill = false
     private var snapDanmaku = false
-    private var speed = 1f
-    private var hintShown = false
+    private var snapOpacity = -1
+    private var snapBlock = ""
+    private var snapProgress = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -125,7 +137,9 @@ class FeedActivity : Activity() {
             val dur = player.duration
             if (h != null) {
                 if (dur > 0) {
-                    h.seekBar.progress = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
+                    val p = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
+                    h.seekBar.progress = p
+                    h.progressAlways.progress = p
                     h.tvTime.text = formatDuration(player.currentPosition / 1000) + "  ·  " + formatDuration(dur / 1000)
                 }
                 h.btnPlayIcon.text = if (player.isPlaying) "❚❚" else "▶"
@@ -150,27 +164,26 @@ class FeedActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_feed)
 
+        root = findViewById(R.id.root)
         rv = findViewById(R.id.rv)
         tvHint = findViewById(R.id.tvHint)
         wasLoggedIn = Api.isLogin()
 
-        player = ExoPlayer.Builder(this).build()
+        player = PlayerSources.newPlayer(this)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 val h = activeHolder() ?: return
                 when (state) {
                     Player.STATE_READY -> {
-                        h.tvLoading.visibility = View.GONE
+                        h.tvLoadingBox.visibility = View.GONE
                         h.poster.visibility = View.GONE
                         if (overlayVisible) scheduleHideOverlay()
                     }
                     Player.STATE_BUFFERING -> {
-                        h.tvLoading.visibility = View.VISIBLE
+                        h.tvLoadingBox.visibility = View.VISIBLE
                         h.tvLoading.text = "缓冲中…"
                     }
-                    Player.STATE_ENDED -> {
-                        if (Prefs.autoNext) goNext()
-                    }
+                    Player.STATE_ENDED -> handleEnded()
                 }
             }
 
@@ -210,6 +223,8 @@ class FeedActivity : Activity() {
                 }
             }
         })
+
+        buildPanel()
 
         val extra = intent.getStringExtra(EXTRA_ITEMS)
         if (extra != null) {
@@ -291,6 +306,25 @@ class FeedActivity : Activity() {
         }
     }
 
+    private fun handleEnded() {
+        when (Prefs.playMode) {
+            0 -> goNext()
+            1 -> {
+                player.seekTo(0)
+                player.play()
+            }
+            2 -> {
+                if (currentPos + 1 < items.size) goNext()
+                else if (items.isNotEmpty()) rv.smoothScrollToPosition(0)
+            }
+            3 -> {
+                showOverlay(false)
+                showHint("播放结束")
+            }
+            else -> finish()
+        }
+    }
+
     // ---------------- 页面切换 ----------------
 
     private fun snapPosition(): Int {
@@ -323,49 +357,35 @@ class FeedActivity : Activity() {
             player.pause()
         }
         overlayVisible = false
+        if (panelVisible) closePanel(false)
         handler.removeCallbacks(hideOverlayTask)
         attachedPos = pos
         currentPos = pos
         applyViewConfig(holder)
+        holder.danmaku.positionProvider = { player.currentPosition }
         holder.playerView.player = player
         holder.poster.visibility = View.VISIBLE
         holder.seekBar.progress = 0
+        holder.progressAlways.progress = 0
         syncAdapterState()
         adapter.bindInfo(holder, item)
         playItem(item, holder)
         preload(pos + 1)
         maybeLoadMore(pos)
         syncActionState(item)
-        loadRelated(holder, item.bvid)
-        if (!hintShown) {
-            hintShown = true
-            showOverlay(false)
-        }
-    }
-
-    private fun syncAdapterState() {
-        adapter.autoNextOn = Prefs.autoNext
-        adapter.danmakuOn = Prefs.danmakuOn
-        adapter.speedText = speedLabel()
-        adapter.qualityText = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
-    }
-
-    private fun speedLabel(): String = when (speed) {
-        0.5f -> "0.5X"
-        0.75f -> "0.75X"
-        1f -> "1.0X"
-        1.25f -> "1.25X"
-        1.5f -> "1.5X"
-        2f -> "2.0X"
-        else -> speed.toString() + "X"
+        loadUpVideos(holder, item)
     }
 
     private fun applyViewConfig(holder: FeedAdapter.VH) {
         holder.danmaku.areaRatio = Prefs.danmakuArea / 100f
         holder.danmaku.colorful = Prefs.danmakuColor
+        holder.danmaku.opacity = Prefs.danmakuOpacity / 100f
+        holder.danmaku.blockWords = Prefs.danmakuBlock
         holder.danmaku.setTextSizeSp(Prefs.danmakuTextSp())
         holder.danmaku.danmakuEnabled = Prefs.danmakuOn
-        holder.playerView.resizeMode = if (Prefs.fillScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        holder.playerView.resizeMode =
+            if (Prefs.fillScreen) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        holder.progressAlways.visibility = if (Prefs.alwaysProgress) View.VISIBLE else View.GONE
     }
 
     private fun goNext() {
@@ -419,7 +439,7 @@ class FeedActivity : Activity() {
         detailJob?.cancel()
         dmCid = -1L
         holder.danmaku.clear()
-        holder.tvLoading.visibility = View.VISIBLE
+        holder.tvLoadingBox.visibility = View.VISIBLE
         holder.tvLoading.text = "加载中…"
         holder.poster.visibility = View.VISIBLE
         playJob = scope.launch {
@@ -446,7 +466,7 @@ class FeedActivity : Activity() {
                 if (items.getOrNull(currentPos)?.bvid == item.bvid && item.cid != cid) {
                     items[currentPos] = item.copy(cid = cid)
                 }
-                player.setMediaSource(PlayerSources.build(data), true)
+                player.setMediaSource(PlayerSources.build(data, Prefs.line == 1), true)
                 player.prepare()
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
@@ -458,8 +478,8 @@ class FeedActivity : Activity() {
                 if (!forceDurl) {
                     playItem(item, holder, true)
                 } else {
-                    holder.tvLoading.visibility = View.VISIBLE
-                    holder.tvLoading.text = "加载失败：${e.message ?: "网络异常"}\n菜单键 → 刷新推荐"
+                    holder.tvLoadingBox.visibility = View.VISIBLE
+                    holder.tvLoading.text = "加载失败：${e.message ?: "网络异常"}"
                 }
             }
         }
@@ -467,11 +487,11 @@ class FeedActivity : Activity() {
 
     private fun showPlayerError(error: PlaybackException) {
         val h = activeHolder() ?: return
-        h.tvLoading.visibility = View.VISIBLE
-        h.tvLoading.text = "播放失败：${error.errorCodeName}\n上下键切换其他视频"
+        h.tvLoadingBox.visibility = View.VISIBLE
+        h.tvLoading.text = "播放失败：${error.errorCodeName}"
     }
 
-    // ---------------- 弹幕 / 详情 / 相关 ----------------
+    // ---------------- 弹幕 / 详情 / UP 主视频 ----------------
 
     private fun loadDanmaku(holder: FeedAdapter.VH, cid: Long, durMs: Long) {
         holder.danmaku.clear()
@@ -521,22 +541,56 @@ class FeedActivity : Activity() {
         adapter.bindInfo(h, upd)
     }
 
-    private fun loadRelated(holder: FeedAdapter.VH, bvid: String) {
-        relatedJob?.cancel()
-        holder.relatedAdapter.setAll(emptyList())
-        holder.rvRelated.visibility = View.GONE
-        relatedJob = scope.launch {
-            try {
-                val list = Api.related(bvid).filter { it.bvid.isNotEmpty() && it.bvid != bvid }.take(12)
-                if (items.getOrNull(currentPos)?.bvid == bvid && list.isNotEmpty()) {
-                    holder.relatedAdapter.setAll(list)
-                    holder.rvRelated.visibility = View.VISIBLE
+    private fun loadUpVideos(holder: FeedAdapter.VH, item: VideoItem) {
+        upJob?.cancel()
+        if (item.ownerMid > 0L) {
+            fetchUp(holder, item.bvid, item.ownerMid)
+        } else {
+            holder.relatedAdapter.setAll(emptyList(), item.bvid)
+            holder.rvRelated.visibility = View.GONE
+            upJob = scope.launch {
+                try {
+                    val d = Api.videoDetail(item.bvid)
+                    val mid = d.obj("owner").long("mid")
+                    val pos = items.indexOfFirst { it.bvid == item.bvid }
+                    if (pos >= 0 && mid > 0L) items[pos] = items[pos].copy(ownerMid = mid)
+                    if (mid > 0L && items.getOrNull(currentPos)?.bvid == item.bvid) fetchUp(holder, item.bvid, mid)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
+            }
+        }
+    }
+
+    private fun fetchUp(holder: FeedAdapter.VH, bvid: String, mid: Long) {
+        val cached = upCache[mid]
+        if (cached != null) {
+            setStrip(holder, bvid, cached)
+            return
+        }
+        upJob?.cancel()
+        upJob = scope.launch {
+            val list = try {
+                Api.userVideos(mid)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                emptyList()
             }
+            if (list.isNotEmpty()) upCache[mid] = list
+            if (items.getOrNull(currentPos)?.bvid == bvid) setStrip(holder, bvid, list)
         }
+    }
+
+    private fun setStrip(holder: FeedAdapter.VH, bvid: String, list: List<VideoItem>) {
+        if (list.isEmpty()) {
+            holder.relatedAdapter.setAll(emptyList(), bvid)
+            holder.rvRelated.visibility = View.GONE
+            return
+        }
+        holder.relatedAdapter.setAll(list, bvid)
+        holder.rvRelated.visibility = View.VISIBLE
     }
 
     // ---------------- 互动 ----------------
@@ -568,71 +622,84 @@ class FeedActivity : Activity() {
         adapter.bindInfo(h, items[pos])
     }
 
+    private fun syncAdapterState() {
+        adapter.autoNextOn = Prefs.autoNext
+        adapter.danmakuOn = Prefs.danmakuOn
+        adapter.speedText = speedLabel()
+        adapter.qualityText = QN_DESC[Prefs.qn] ?: ("清晰度 " + Prefs.qn)
+    }
+
+    private fun speedLabel(): String = when (speed) {
+        0.5f -> "0.5X"
+        0.75f -> "0.75X"
+        1f -> "1.0X"
+        1.25f -> "1.25X"
+        1.5f -> "1.5X"
+        2f -> "2.0X"
+        else -> speed.toString() + "X"
+    }
+
+    private fun playModeName(): String = PLAY_MODES[Prefs.playMode.coerceIn(0, 4)]
+
     private fun handleAction(kind: Int, pos: Int) {
-        if (kind == FeedAdapter.A_QUALITY) {
-            showQnMenu()
-            return
-        }
-        if (kind == FeedAdapter.A_AUTO) {
-            Prefs.autoNext = !Prefs.autoNext
-            syncAdapterState()
-            refreshActive(items.getOrNull(currentPos)?.bvid ?: "")
-            showHint("自动连播已" + (if (Prefs.autoNext) "开启" else "关闭"))
-            return
-        }
-        if (kind == FeedAdapter.A_SUBTITLE) {
-            showHint("字幕功能暂未支持")
-            return
-        }
-        if (kind == FeedAdapter.A_SPEED) {
-            showSpeedMenu()
-            return
-        }
-        if (kind == FeedAdapter.A_EPISODES) {
-            showEpisodesMenu()
-            return
-        }
-        if (kind == FeedAdapter.A_SETTINGS) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-            return
-        }
-        if (kind == FeedAdapter.A_DANMAKU) {
-            Prefs.danmakuOn = !Prefs.danmakuOn
-            val h = activeHolder()
-            if (h != null) {
-                h.danmaku.danmakuEnabled = Prefs.danmakuOn
-                if (!Prefs.danmakuOn) h.danmaku.clear()
-                h.btnDanmaku.isSelected = Prefs.danmakuOn
+        when (kind) {
+            FeedAdapter.A_QUALITY -> {
+                showQnMenu()
+                return
             }
-            dmCid = -1L
-            if (Prefs.danmakuOn && h != null) loadDanmaku(h, items.getOrNull(currentPos)?.cid ?: 0L, curDurMs)
-            showHint("弹幕已" + (if (Prefs.danmakuOn) "开启" else "关闭"))
-            return
-        }
-        if (kind == FeedAdapter.A_RELATED) {
-            val h = activeHolder() ?: return
-            val rel = h.relatedAdapter.items.getOrNull(pos) ?: return
-            val insertAt = (currentPos + 1).coerceAtMost(items.size)
-            items.add(insertAt, rel)
-            adapter.notifyItemInserted(insertAt)
-            rv.post { rv.smoothScrollToPosition(insertAt) }
-            return
+            FeedAdapter.A_SETTINGS -> {
+                showPanel(0)
+                return
+            }
+            FeedAdapter.A_AUTO -> {
+                Prefs.autoNext = !Prefs.autoNext
+                syncAdapterState()
+                refreshActive(items.getOrNull(currentPos)?.bvid ?: "")
+                showHint("自动连播已" + (if (Prefs.autoNext) "开启" else "关闭"))
+                return
+            }
+            FeedAdapter.A_SUBTITLE -> {
+                showHint("字幕功能暂未支持")
+                return
+            }
+            FeedAdapter.A_SPEED -> {
+                showSpeedMenu()
+                return
+            }
+            FeedAdapter.A_EPISODES -> {
+                showEpisodesMenu()
+                return
+            }
+            FeedAdapter.A_DANMAKU -> {
+                Prefs.danmakuOn = !Prefs.danmakuOn
+                val h = activeHolder()
+                if (h != null) {
+                    h.danmaku.danmakuEnabled = Prefs.danmakuOn
+                    if (!Prefs.danmakuOn) h.danmaku.clear()
+                }
+                syncAdapterState()
+                refreshActive(items.getOrNull(currentPos)?.bvid ?: "")
+                dmCid = -1L
+                if (Prefs.danmakuOn && h != null) loadDanmaku(h, items.getOrNull(currentPos)?.cid ?: 0L, curDurMs)
+                showHint("弹幕已" + (if (Prefs.danmakuOn) "开启" else "关闭"))
+                return
+            }
+            FeedAdapter.A_RELATED -> {
+                val h = activeHolder() ?: return
+                val rel = h.relatedAdapter.items.getOrNull(pos) ?: return
+                val cur = items.getOrNull(currentPos)
+                if (cur != null && cur.bvid == rel.bvid) {
+                    showHint("正在播放该视频")
+                    return
+                }
+                val insertAt = (currentPos + 1).coerceAtMost(items.size)
+                items.add(insertAt, rel)
+                adapter.notifyItemInserted(insertAt)
+                rv.post { rv.smoothScrollToPosition(insertAt) }
+                return
+            }
         }
         val item = items.getOrNull(pos) ?: return
-        if (kind == FeedAdapter.A_ORIGINAL) {
-            val url = "https://www.bilibili.com/video/" + item.bvid
-            try {
-                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("bilibili", url))
-            } catch (_: Exception) {
-            }
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: Exception) {
-                showHint("已复制原片链接：" + url)
-            }
-            return
-        }
         if (!Api.isLogin()) {
             showHint("请先登录：返回列表后右上角「账号」扫码登录")
             return
@@ -654,7 +721,7 @@ class FeedActivity : Activity() {
                         if (mid <= 0L) throw IOException("UP主信息获取失败")
                         Api.follow(mid)
                         adapter.followed.add(item.bvid)
-                        showHint("已关注 " + items[pos].ownerName)
+                        showHint("已追更 " + items[pos].ownerName)
                     }
                     FeedAdapter.A_LIKE -> {
                         val on = !adapter.liked.contains(item.bvid)
@@ -799,6 +866,7 @@ class FeedActivity : Activity() {
 
     private fun hideOverlay() {
         handler.removeCallbacks(hideOverlayTask)
+        if (panelVisible) closePanel(false)
         val h = activeHolder()
         if (h != null) {
             h.overlay.visibility = View.GONE
@@ -809,7 +877,9 @@ class FeedActivity : Activity() {
 
     private fun scheduleHideOverlay() {
         handler.removeCallbacks(hideOverlayTask)
-        if (overlayVisible && player.isPlaying) handler.postDelayed(hideOverlayTask, 5000)
+        if (overlayVisible && !panelVisible && player.isPlaying) {
+            handler.postDelayed(hideOverlayTask, 5000)
+        }
     }
 
     private fun togglePlay() {
@@ -842,54 +912,179 @@ class FeedActivity : Activity() {
         handler.postDelayed(hintTask, duration)
     }
 
-    private fun showMenu() {
-        val logged = Api.isLogin()
-        val opts = arrayOf(
-            if (logged) "退出登录（${Api.loginName()}）" else "扫码登录 B站 账号",
-            "搜索视频",
-            "设置",
-            "刷新推荐",
-            "退出应用"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("更多")
-            .setItems(opts) { _, which ->
-                when (which) {
-                    0 -> if (logged) {
-                        Api.logout()
-                        showHint("已退出登录")
-                    } else {
-                        startActivity(Intent(this, LoginActivity::class.java))
-                    }
-                    1 -> startActivity(Intent(this, SearchActivity::class.java))
-                    2 -> startActivity(Intent(this, SettingsActivity::class.java))
-                    3 -> refreshFeed()
-                    4 -> finish()
-                }
+    // ---------------- 播放设置面板（云视听风格） ----------------
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun buildPanel() {
+        panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setBackgroundResource(R.drawable.bg_panel)
+        panel.setPadding(dp(12), dp(12), dp(12), dp(14))
+        panel.visibility = View.GONE
+        val lp = FrameLayout.LayoutParams(dp(300), FrameLayout.LayoutParams.WRAP_CONTENT)
+        lp.gravity = Gravity.END or Gravity.TOP
+        lp.topMargin = dp(86)
+        lp.rightMargin = dp(34)
+        root.addView(panel, lp)
+    }
+
+    private fun panelRow(title: String, value: String, onClick: () -> Unit) {
+        val colors = resources.getColorStateList(R.color.panel_text)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setBackgroundResource(R.drawable.bg_panel_row)
+        row.isFocusable = true
+        row.isFocusableInTouchMode = true
+        row.setPadding(dp(14), 0, dp(14), 0)
+
+        val left = TextView(this)
+        left.text = title
+        left.setTextColor(colors)
+        left.textSize = 15f
+        row.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val right = TextView(this)
+        right.text = if (value.isEmpty()) "›" else "$value  ›"
+        right.setTextColor(colors)
+        right.textSize = 14f
+        row.addView(right)
+
+        row.setOnClickListener { onClick() }
+        row.setOnFocusChangeListener { v, focused ->
+            val s = if (focused) 1.03f else 1f
+            v.animate().scaleX(s).scaleY(s).setDuration(100).start()
+        }
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
+        lp.setMargins(0, dp(8), 0, 0)
+        panel.addView(row, lp)
+    }
+
+    private fun renderPanel() {
+        panel.removeAllViews()
+        val title = TextView(this)
+        title.text = if (panelPage == 0) "设置" else "更多"
+        title.setTextColor(Color.WHITE)
+        title.textSize = 17f
+        title.setTypeface(null, Typeface.BOLD)
+        title.setPadding(dp(6), dp(2), dp(6), 0)
+        panel.addView(title)
+
+        if (panelPage == 0) {
+            panelRow("播放方式", playModeName()) { showPlayModeDialog() }
+            panelRow("线路", if (Prefs.line == 0) "主线路" else "备用线路") { showLineDialog() }
+            panelRow("更多", "") { showPanel(1) }
+        } else {
+            panelRow("清晰度上限", QN_NAME[Prefs.qn] ?: "") { showQnMenu() }
+            panelRow("倍速", speedLabel()) { showSpeedMenu() }
+            panelRow("画面尺寸", if (Prefs.fillScreen) "铺满" else "适应") { showFillDialog() }
+            panelRow("弹幕显示区域", Prefs.danmakuArea.toString() + "%") { showDanmakuAreaDialog() }
+            panelRow("完整设置", "") {
+                closePanel(false)
+                startActivity(Intent(this, SettingsActivity::class.java))
             }
-            .show()
+            panelRow("返回", "") { showPanel(0) }
+        }
+    }
+
+    private fun focusPanelFirst() {
+        if (panel.childCount > 1) panel.getChildAt(1).requestFocus()
+    }
+
+    private fun showPanel(page: Int) {
+        panelPage = page
+        panelVisible = true
+        handler.removeCallbacks(hideOverlayTask)
+        renderPanel()
+        panel.visibility = View.VISIBLE
+        panel.post { focusPanelFirst() }
+    }
+
+    private fun closePanel(refocus: Boolean = true) {
+        if (!panelVisible) return
+        panelVisible = false
+        panel.visibility = View.GONE
+        if (refocus && overlayVisible) activeHolder()?.btnSettings?.requestFocus()
+        scheduleHideOverlay()
+    }
+
+    private fun panelDialog(title: String, labels: Array<String>, checked: Int = -1, onPick: (Int) -> Unit): AlertDialog {
+        val b = AlertDialog.Builder(this).setTitle(title)
+        if (checked >= 0) {
+            b.setSingleChoiceItems(labels, checked) { d, w ->
+                d.dismiss()
+                onPick(w)
+            }
+        } else {
+            b.setItems(labels) { d, w ->
+                d.dismiss()
+                onPick(w)
+            }
+        }
+        val dlg = b.create()
+        dlg.setOnDismissListener {
+            if (panelVisible) {
+                renderPanel()
+                panel.post { focusPanelFirst() }
+            }
+        }
+        dlg.show()
+        return dlg
+    }
+
+    private fun showPlayModeDialog() {
+        panelDialog("播放方式", PLAY_MODES, Prefs.playMode.coerceIn(0, 4)) { w ->
+            Prefs.playMode = w
+            showHint("播放方式：" + PLAY_MODES[w])
+        }
+    }
+
+    private fun showLineDialog() {
+        panelDialog("线路", arrayOf("主线路", "备用线路"), Prefs.line.coerceIn(0, 1)) { w ->
+            Prefs.line = w
+            playCache.clear()
+            showHint("已切换：" + (if (w == 0) "主线路" else "备用线路"))
+            val it = items.getOrNull(currentPos)
+            val h = activeHolder()
+            if (it != null && h != null) playItem(it, h)
+        }
+    }
+
+    private fun showFillDialog() {
+        panelDialog("画面尺寸", arrayOf("适应屏幕", "铺满屏幕"), if (Prefs.fillScreen) 1 else 0) { w ->
+            Prefs.fillScreen = (w == 1)
+            val h = activeHolder()
+            if (h != null) applyViewConfig(h)
+        }
+    }
+
+    private fun showDanmakuAreaDialog() {
+        val values = intArrayOf(10, 15, 20, 25, 30, 40, 50)
+        var cur = values.indexOfFirst { it == Prefs.danmakuArea }
+        if (cur < 0) cur = 2
+        panelDialog("弹幕显示区域占比", values.map { "$it%" }.toTypedArray(), cur) { w ->
+            Prefs.danmakuArea = values[w]
+            val h = activeHolder()
+            if (h != null) applyViewConfig(h)
+            showHint("弹幕显示区域：" + values[w] + "%")
+        }
     }
 
     private fun showQnMenu() {
         val values = intArrayOf(127, 120, 80, 64, 32, 16)
-        val labels = values.map { (QN_NAME[it] ?: it.toString()) + "  " + (if (it == 127) "" else "(" + it + ")") }.toTypedArray()
+        val labels = values.map { QN_NAME[it] ?: it.toString() }.toTypedArray()
         var cur = values.indexOfFirst { it == Prefs.qn }
         if (cur < 0) cur = 0
-        AlertDialog.Builder(this)
-            .setTitle("清晰度上限（受账号会员状态限制）")
-            .setSingleChoiceItems(labels, cur) { d, which ->
-                d.dismiss()
-                Prefs.qn = values[which]
-                playCache.clear()
-                syncAdapterState()
-                val h = activeHolder()
-                if (h != null) adapter.bindInfo(h, items.getOrNull(currentPos) ?: return@setSingleChoiceItems)
-                showHint("清晰度上限：" + (QN_NAME[Prefs.qn] ?: ""))
-                val it = items.getOrNull(currentPos)
-                if (it != null && h != null) playItem(it, h)
-                snapQn = Prefs.qn
-            }
-            .show()
+        panelDialog("清晰度上限（受账号会员状态限制）", labels, cur) { which ->
+            Prefs.qn = values[which]
+            playCache.clear()
+            syncAdapterState()
+            showHint("清晰度上限：" + (QN_NAME[Prefs.qn] ?: ""))
+            val it = items.getOrNull(currentPos)
+            val h = activeHolder()
+            if (it != null && h != null) playItem(it, h)
+        }
     }
 
     private fun showSpeedMenu() {
@@ -897,19 +1092,13 @@ class FeedActivity : Activity() {
         val labels = arrayOf("0.5X", "0.75X", "1.0X", "1.25X", "1.5X", "2.0X")
         var cur = values.indexOfFirst { it == speed }
         if (cur < 0) cur = 2
-        AlertDialog.Builder(this)
-            .setTitle("播放倍速")
-            .setSingleChoiceItems(labels, cur) { d, which ->
-                d.dismiss()
-                speed = values[which]
-                player.setPlaybackSpeed(speed)
-                syncAdapterState()
-                val h = activeHolder()
-                if (h != null) h.btnSpeed.text = speedLabel()
-                showHint("倍速 " + labels[which])
-                scheduleHideOverlay()
-            }
-            .show()
+        panelDialog("播放倍速", labels, cur) { which ->
+            speed = values[which]
+            player.setPlaybackSpeed(speed)
+            syncAdapterState()
+            activeHolder()?.btnSpeed?.text = speedLabel()
+            showHint("倍速 " + labels[which])
+        }
     }
 
     private fun showEpisodesMenu() {
@@ -927,8 +1116,7 @@ class FeedActivity : Activity() {
                 AlertDialog.Builder(this@FeedActivity)
                     .setTitle("选集")
                     .setItems(labels) { _, which ->
-                        val p = pages[which]
-                        val cid = p.long("cid")
+                        val cid = pages[which].long("cid")
                         playCache.remove(item.bvid)
                         val cur = items.getOrNull(currentPos) ?: return@setItems
                         items[currentPos] = cur.copy(cid = cid)
@@ -962,6 +1150,7 @@ class FeedActivity : Activity() {
         attachedPos = -1
         currentPos = 0
         overlayVisible = false
+        if (panelVisible) closePanel(false)
         playCache.clear()
         player.stop()
         loadFirst()
@@ -978,6 +1167,7 @@ class FeedActivity : Activity() {
         val k = event.keyCode
         if (event.action == KeyEvent.ACTION_UP) {
             if (isOkKey(k)) {
+                if (panelVisible) return super.dispatchKeyEvent(event)
                 handler.removeCallbacks(longPressTask)
                 if (!overlayVisible) {
                     if (!okLongFired) togglePlay()
@@ -992,6 +1182,20 @@ class FeedActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
+            // 设置面板打开时
+            if (panelVisible) {
+                when (k) {
+                    KeyEvent.KEYCODE_BACK -> {
+                        if (panelPage != 0) showPanel(0) else closePanel()
+                        return true
+                    }
+                    KeyEvent.KEYCODE_MENU -> {
+                        closePanel()
+                        return true
+                    }
+                }
+                return super.dispatchKeyEvent(event)
+            }
             if (overlayVisible) {
                 if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_MENU) {
                     hideOverlay()
@@ -1050,12 +1254,10 @@ class FeedActivity : Activity() {
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                     seekBy(-10000)
-                    showOverlay(false)
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     seekBy(10000)
-                    showOverlay(false)
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
@@ -1083,11 +1285,16 @@ class FeedActivity : Activity() {
 
     private fun snapshotPrefs() {
         snapQn = Prefs.qn
+        snapLine = Prefs.line
+        snapCodec = Prefs.preferCodec
         snapArea = Prefs.danmakuArea
         snapColor = Prefs.danmakuColor
         snapSize = Prefs.danmakuSize
         snapFill = Prefs.fillScreen
         snapDanmaku = Prefs.danmakuOn
+        snapOpacity = Prefs.danmakuOpacity
+        snapBlock = Prefs.danmakuBlock
+        snapProgress = Prefs.alwaysProgress
     }
 
     override fun onPause() {
@@ -1108,7 +1315,8 @@ class FeedActivity : Activity() {
             applyViewConfig(h)
             syncAdapterState()
             items.getOrNull(currentPos)?.let { adapter.bindInfo(h, it) }
-            if (snapQn != -1 && snapQn != Prefs.qn) {
+            val reload = snapQn != Prefs.qn || snapLine != Prefs.line || snapCodec != Prefs.preferCodec
+            if (reload) {
                 playCache.clear()
                 items.getOrNull(currentPos)?.let { playItem(it, h) }
             } else {
