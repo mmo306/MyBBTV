@@ -1,9 +1,11 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
-val keyProps = java.util.Properties().also { p ->
+val keyProps = Properties().also { p ->
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { p.load(it) }
 }
@@ -17,8 +19,8 @@ android {
         applicationId = "com.mmo306.mybbtv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.2"
+        versionCode = 7
+        versionName = "1.3.3"
     }
 
     flavorDimensions += "abi"
