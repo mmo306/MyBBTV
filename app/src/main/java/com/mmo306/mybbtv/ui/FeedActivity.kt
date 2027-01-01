@@ -158,6 +158,7 @@ class FeedActivity : Activity() {
     private var favFolderIdCache = 0L
     private var lastLaterSync = 0L
     private var feedTouched = false
+    private var lastListPos = 0
     private var lastReportBvid = ""
     private var lastHbAt = 0L
     private var pressedKind = -1
@@ -679,6 +680,9 @@ class FeedActivity : Activity() {
     private fun selectTab(index: Int) {
         curTab = index
         feedTouched = false
+        lastListPos = 0
+        pendingJumpPos = -1
+        handler.removeCallbacks(jumpRunnable)
         tabAdapter.select(index)
         freshIdx = 1
         popPn = 1
@@ -734,6 +738,8 @@ class FeedActivity : Activity() {
                         listAdapter.notifyItemRangeInserted(0, newOnes.size)
                         if (attachedPos >= 0) attachedPos += newOnes.size
                         currentPos += newOnes.size
+                        lastListPos += newOnes.size
+                        if (pendingJumpPos >= 0) pendingJumpPos += newOnes.size
                     }
                 }
                 com.mmo306.mybbtv.LocalCache.save(cacheName, items.take(80))
@@ -821,6 +827,7 @@ class FeedActivity : Activity() {
 
     private fun onListFocus(pos: Int) {
         if (pos < 0 || pos >= items.size) return
+        lastListPos = pos
         if (pos >= items.size - 3) loadMore()
         if (pos == currentPos) return
         // 连续按上下键时防抖，避免频繁切换造成卡顿
@@ -2525,7 +2532,8 @@ class FeedActivity : Activity() {
                 val f = currentFocus
                 if (f == null && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN ||
                         k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_CENTER)) {
-                    if (currentPos in items.indices) focusListItem(currentPos) else focusListItem(0)
+                    val p = lastListPos.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+                    if (items.isNotEmpty()) focusListItem(p)
                     return true
                 }
                 val inList = f != null && isDescendant(plList, f)
@@ -2546,7 +2554,7 @@ class FeedActivity : Activity() {
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (inTabs) {
-                            if (currentPos in items.indices) focusListItem(currentPos) else focusListItem(0)
+                            if (items.isNotEmpty()) focusListItem(lastListPos.coerceIn(0, items.size - 1))
                             return true
                         }
                     }

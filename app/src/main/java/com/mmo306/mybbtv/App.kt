@@ -15,8 +15,8 @@ class App : Application(), ImageLoaderFactory {
         AppLog.init(this)
         LocalCache.init(this)
         PlayerSources.init(this)
-        // 每次启动自动清除视频缓存
-        PlayerSources.clearCacheOnStartup()
+        // 启动时自动清除视频缓存（设置中可开启，默认关闭）
+        if (Prefs.autoClearCache) PlayerSources.clearCacheOnStartup()
     }
 
     override fun newImageLoader(): ImageLoader =

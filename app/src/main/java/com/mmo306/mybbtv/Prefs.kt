@@ -102,6 +102,10 @@ object Prefs {
         set(v) = sp.edit().putInt("buffer_sec", v.coerceIn(5, 120)).apply()
 
     /** 最大缓存大小（MB，默认 100MB 适配普通电视） */
+    var autoClearCache: Boolean
+        get() = sp.getBoolean("auto_clear_cache", false)
+        set(v) = sp.edit().putBoolean("auto_clear_cache", v).apply()
+
     var cacheSizeMB: Int
         get() = sp.getInt("cache_size_mb", 100)
         set(v) = sp.edit().putInt("cache_size_mb", v.coerceIn(20, 2048)).apply()

@@ -253,6 +253,10 @@ class SettingsActivity : Activity() {
             PlayerSources.clearCache()
             Toast.makeText(this, "已清除视频缓存", Toast.LENGTH_SHORT).show()
         }
+        addRow("启动时自动清理视频缓存", "每次启动应用自动清空视频缓存；当前：" + onOff(Prefs.autoClearCache)) {
+            Prefs.autoClearCache = !Prefs.autoClearCache
+            renderMedia()
+        }
     }
 
     private fun cacheSizeMBLabel(): String = if (Prefs.cacheSizeMB >= 1024) "1.00G" else Prefs.cacheSizeMB.toString() + "MB"

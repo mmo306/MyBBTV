@@ -40,6 +40,7 @@ class LibraryActivity : Activity() {
     private var curFolderId = 0L
     private var curFolderTitle = ""
     private var userTouched = false
+    private var lastListPos = 0
     private val pink = Color.parseColor("#FB7299")
     private val dim = Color.parseColor("#B3B8BF")
 
@@ -63,7 +64,7 @@ class LibraryActivity : Activity() {
         listAdapter = ListAdapter(
             items,
             true,
-            { },
+            { pos -> if (pos >= 0) lastListPos = pos },
             { pos ->
                 if (pos in items.indices) {
                     val t = when (mode) {
@@ -147,6 +148,7 @@ class LibraryActivity : Activity() {
 
     private fun clearList(status: String) {
         job?.cancel()
+        lastListPos = 0
         items.clear()
         listAdapter.notifyDataSetChanged()
         tvStatus.text = status
@@ -223,6 +225,7 @@ class LibraryActivity : Activity() {
             if (freshNew.isNotEmpty()) {
                 items.addAll(0, freshNew)
                 listAdapter.notifyItemRangeInserted(0, freshNew.size)
+                lastListPos += freshNew.size
             }
         }
         val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(1500)
@@ -261,6 +264,7 @@ class LibraryActivity : Activity() {
             if (freshNew.isNotEmpty()) {
                 items.addAll(0, freshNew)
                 listAdapter.notifyItemRangeInserted(0, freshNew.size)
+                lastListPos += freshNew.size
             }
         }
         val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(1500)
@@ -367,6 +371,14 @@ class LibraryActivity : Activity() {
                     finish()
                 } else {
                     focusCurrentTab()
+                }
+                return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isOnTabBar() && items.isNotEmpty()) {
+                userTouched = true
+                val p = lastListPos.coerceIn(0, items.size - 1)
+                rvList.post {
+                    rvList.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus()
                 }
                 return true
             }

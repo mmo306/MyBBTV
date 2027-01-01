@@ -285,10 +285,11 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
     }
 
     fun setAll(list: List<VideoItem>, current: String) {
-        // 保留横条内已有焦点位置，避免数据刷新把焦点弹回第一个
+        // 保留横条滚动位置与焦点，避免数据刷新把横条回滚到第一个
         val rv = rvRef
         var focusPos = -1
         var hadFocus = false
+        var firstVisible = -1
         if (rv != null) {
             val f = rv.findFocus()
             if (f != null) {
@@ -298,23 +299,38 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
                     hadFocus = true
                 }
             }
+            val lm = rv.layoutManager as? LinearLayoutManager
+            firstVisible = lm?.findFirstVisibleItemPosition() ?: -1
         }
         items.clear()
         items.addAll(list)
         currentBvid = current
         notifyDataSetChanged()
-        if (hadFocus && rv != null && items.isNotEmpty()) {
-            val target = focusPos.coerceIn(0, items.size - 1)
-            rv.post {
-                rv.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus()
+        if (rv != null && items.isNotEmpty()) {
+            val target = if (focusPos >= 0) focusPos else firstVisible
+            if (target > 0) {
+                rv.post {
+                    if (hadFocus) {
+                        rv.findViewHolderForAdapterPosition(target.coerceIn(0, items.size - 1))?.itemView?.requestFocus()
+                    } else {
+                        rv.scrollToPosition(target.coerceIn(0, items.size - 1))
+                    }
+                }
+            } else if (hadFocus && focusPos >= 0) {
+                rv.post {
+                    rv.findViewHolderForAdapterPosition(focusPos.coerceIn(0, items.size - 1))?.itemView?.requestFocus()
+                }
             }
         }
     }
 
     fun setCurrent(bvid: String) {
         if (bvid == currentBvid) return
+        val oldIdx = items.indexOfFirst { it.bvid == currentBvid }
         currentBvid = bvid
-        notifyDataSetChanged()
+        val newIdx = items.indexOfFirst { it.bvid == bvid }
+        if (oldIdx >= 0) notifyItemChanged(oldIdx)
+        if (newIdx >= 0) notifyItemChanged(newIdx)
     }
 
     fun currentIndex(): Int = items.indexOfFirst { it.bvid == currentBvid }
