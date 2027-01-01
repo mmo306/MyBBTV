@@ -730,7 +730,7 @@ class FeedActivity : Activity() {
         overlayVisible = false
         readyPos = -1
         lastSavedPos = -1L
-        lastHbAt = System.currentTimeMillis()
+        lastHbAt = 0L
         sponsorSegs = emptyList()
         sponsorBvid = ""
         sponsorSkipped.clear()
@@ -770,7 +770,6 @@ class FeedActivity : Activity() {
         val pos = currentPos
         syncActionState(item)
         loadDetail(item)
-        reportHistoryStart(item)
         // 首帧之后再依次做低优先级请求，避免弱网/老电视上抢占带宽导致首帧更慢
         handler.postDelayed({
             if (currentPos == pos) {
@@ -1060,21 +1059,6 @@ class FeedActivity : Activity() {
                 }
                 if (Prefs.sponsorToast) showHint("已空降跳过：" + seg.name)
                 break
-            }
-        }
-    }
-
-    /** 上报观看历史（服务端记录「看过」，使历史记录同步） */
-    private fun reportHistoryStart(item: VideoItem) {
-        if (!Api.isLogin() || item.aid <= 0L) return
-        if (lastReportBvid == item.bvid) return
-        lastReportBvid = item.bvid
-        scope.launch {
-            try {
-                Api.historyReport(item.aid)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
             }
         }
     }
