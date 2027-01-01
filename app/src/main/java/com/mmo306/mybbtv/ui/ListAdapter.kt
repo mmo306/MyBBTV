@@ -1,5 +1,6 @@
 package com.mmo306.mybbtv.ui
 
+import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -13,18 +14,23 @@ import com.mmo306.mybbtv.formatCount
 import com.mmo306.mybbtv.formatDuration
 import com.mmo306.mybbtv.model.VideoItem
 
-/** 首页右侧的视频列表条目 */
+/** 首页 / 历史收藏 列表条目（半透明卡片 + 白色描边焦点 + 播放中标记） */
 class ListAdapter(
     private val items: MutableList<VideoItem>,
+    private val showMeta: Boolean = false,
     private val onFocus: (Int) -> Unit,
     private val onClick: (Int) -> Unit
 ) : RecyclerView.Adapter<ListAdapter.VH>() {
+
+    private val pink = Color.parseColor("#FB7299")
+    private val white = Color.parseColor("#FFF2EDE8")
 
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
         val cover: ImageView = view.findViewById(R.id.cover)
         val title: TextView = view.findViewById(R.id.title)
         val meta: TextView = view.findViewById(R.id.meta)
         val duration: TextView = view.findViewById(R.id.duration)
+        val playingTag: TextView = view.findViewById(R.id.playingTag)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -33,8 +39,9 @@ class ListAdapter(
         v.setOnFocusChangeListener { view, focused ->
             view.isSelected = focused
             val s = if (focused) 1.02f else 1f
-            view.animate().scaleX(s).scaleY(s).setDuration(110).start()
-            vh.title.setTextColor(if (focused) android.graphics.Color.parseColor("#FB7299") else android.graphics.Color.parseColor("#FFF2EDE8"))
+            view.animate().scaleX(s).scaleY(s).setDuration(90).start()
+            vh.title.setTextColor(if (focused) pink else white)
+            vh.playingTag.visibility = if (focused) View.VISIBLE else View.GONE
             if (focused) onFocus(vh.bindingAdapterPosition)
         }
         v.setOnClickListener { onClick(vh.bindingAdapterPosition) }
@@ -45,10 +52,17 @@ class ListAdapter(
         val item = items[position]
         holder.cover.load(coverUrl(item.cover)) { crossfade(true) }
         holder.title.text = item.title
-        val parts = ArrayList<String>()
-        if (item.ownerName.isNotBlank()) parts.add(item.ownerName)
-        if (item.viewCount > 0) parts.add(formatCount(item.viewCount) + "播放")
-        holder.meta.text = parts.joinToString(" · ")
+        holder.title.setTextColor(if (holder.view.isFocused) pink else white)
+        holder.playingTag.visibility = if (holder.view.isFocused) View.VISIBLE else View.GONE
+        if (showMeta) {
+            val parts = ArrayList<String>()
+            if (item.ownerName.isNotBlank()) parts.add(item.ownerName)
+            if (item.viewCount > 0) parts.add(formatCount(item.viewCount) + "播放")
+            holder.meta.text = parts.joinToString(" · ")
+            holder.meta.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
+        } else {
+            holder.meta.visibility = View.GONE
+        }
         holder.duration.text = if (item.durationSec > 0) formatDuration(item.durationSec) else ""
     }
 

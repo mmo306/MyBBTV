@@ -49,7 +49,7 @@ class LibraryActivity : Activity() {
         btnFav = findViewById(R.id.btnFav)
         tvStatus = findViewById(R.id.tvLibraryStatus)
 
-        listAdapter = ListAdapter(items, { }, { pos ->
+        listAdapter = ListAdapter(items, true, { }, { pos ->
             if (pos in items.indices) {
                 FeedActivity.start(this, items, pos, if (mode == 0) "历史" else "收藏")
             }

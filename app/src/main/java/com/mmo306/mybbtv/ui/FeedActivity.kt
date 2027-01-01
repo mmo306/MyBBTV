@@ -354,13 +354,13 @@ class FeedActivity : Activity() {
     private fun buildListPanel() {
         listPanel = layoutInflater.inflate(R.layout.panel_list, root, false)
         listPanel.visibility = View.GONE
-        root.addView(listPanel, FrameLayout.LayoutParams(dp(440), FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(listPanel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         plList = listPanel.findViewById(R.id.plList)
         plTabs = listPanel.findViewById(R.id.plTabs)
         plStatus = listPanel.findViewById(R.id.plStatus)
 
-        listAdapter = ListAdapter(items, { pos -> onListFocus(pos) }, { pos -> onListClick(pos) })
+        listAdapter = ListAdapter(items, false, { pos -> onListFocus(pos) }, { pos -> onListClick(pos) })
         plList.layoutManager = LinearLayoutManager(this)
         plList.adapter = listAdapter
         plList.itemAnimator = null
@@ -523,6 +523,22 @@ class FeedActivity : Activity() {
         }
     }
 
+    /** 直接切换视频（无翻页动画） */
+    private fun jumpTo(pos: Int) {
+        if (pos < 0 || pos >= items.size) return
+        rv.scrollToPosition(pos)
+        rv.post { onPageSettled(pos) }
+    }
+
+    private fun focusSelectedTab() {
+        plTabs.post {
+            plTabs.scrollToPosition(tabAdapter.selected)
+            plTabs.postDelayed({
+                plTabs.findViewHolderForAdapterPosition(tabAdapter.selected)?.itemView?.requestFocus()
+            }, 80)
+        }
+    }
+
     private fun focusListItem(pos: Int) {
         if (pos < 0 || pos >= items.size) return
         plList.post {
@@ -535,12 +551,12 @@ class FeedActivity : Activity() {
 
     private fun onListFocus(pos: Int) {
         if (pos < 0 || pos >= items.size) return
-        if (pos != currentPos) rv.smoothScrollToPosition(pos)
+        if (pos != currentPos) jumpTo(pos)
         if (pos >= items.size - 3) loadMore()
     }
 
     private fun onListClick(pos: Int) {
-        if (pos in items.indices && pos != currentPos) rv.smoothScrollToPosition(pos)
+        if (pos in items.indices && pos != currentPos) jumpTo(pos)
         hideList()
     }
 
@@ -579,7 +595,7 @@ class FeedActivity : Activity() {
             }
             2 -> {
                 if (currentPos + 1 < items.size) goNext()
-                else if (items.isNotEmpty()) rv.smoothScrollToPosition(0)
+                else if (items.isNotEmpty()) jumpTo(0)
             }
             3 -> {
                 showOverlay(false)
@@ -648,15 +664,28 @@ class FeedActivity : Activity() {
     }
 
     private fun onPageReady(holder: FeedAdapter.VH, item: VideoItem) {
-        preload(currentPos + 1)
+        val pos = currentPos
         syncActionState(item)
         loadDetail(item)
-        loadUpVideos(holder, item)
-        if (curCid > 0L) {
-            loadSubtitles(holder, item, curCid)
-            if (Prefs.showViewers) loadViewers(item.bvid, curCid)
-            if (Prefs.sponsorBlock) loadSponsor(item.bvid, curCid)
-        }
+        // 首帧之后再依次做低优先级请求，避免弱网/老电视上抢占带宽导致首帧更慢
+        handler.postDelayed({
+            if (currentPos == pos) {
+                if (Prefs.danmakuOn && curCid > 0L) loadDanmaku(holder, curCid, curDurMs)
+                if (curCid > 0L && Prefs.showViewers) loadViewers(item.bvid, curCid)
+            }
+        }, 700)
+        handler.postDelayed({
+            if (currentPos == pos && curCid > 0L) loadSubtitles(holder, item, curCid)
+        }, 1600)
+        handler.postDelayed({
+            if (currentPos == pos) {
+                preload(pos + 1)
+                loadUpVideos(holder, item)
+            }
+        }, 2600)
+        handler.postDelayed({
+            if (currentPos == pos && Prefs.sponsorBlock && curCid > 0L) loadSponsor(item.bvid, curCid)
+        }, 3600)
     }
 
     private fun applyViewConfig(holder: FeedAdapter.VH) {
@@ -674,18 +703,16 @@ class FeedActivity : Activity() {
     private fun goNext() {
         val target = currentPos + 1
         if (target < items.size) {
-            rv.smoothScrollToPosition(target)
+            jumpTo(target)
         } else if (!fromList) {
             loadMore {
-                rv.post {
-                    if (target < items.size) rv.smoothScrollToPosition(target)
-                }
+                if (target < items.size) jumpTo(target)
             }
         }
     }
 
     private fun goPrev() {
-        if (currentPos > 0) rv.smoothScrollToPosition(currentPos - 1)
+        if (currentPos > 0) jumpTo(currentPos - 1)
     }
 
     private fun maybeLoadMore(pos: Int) {
@@ -777,7 +804,6 @@ class FeedActivity : Activity() {
                 player.prepare()
                 player.playWhenReady = true
                 player.setPlaybackSpeed(speed)
-                loadDanmaku(holder, cid, data.durationMs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1153,7 +1179,7 @@ class FeedActivity : Activity() {
                 items.add(insertAt, rel)
                 adapter.notifyItemInserted(insertAt)
                 listAdapter.notifyItemInserted(insertAt)
-                rv.post { rv.smoothScrollToPosition(insertAt) }
+                rv.post { jumpTo(insertAt) }
                 return
             }
         }
@@ -1593,7 +1619,7 @@ class FeedActivity : Activity() {
         AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("选集（当前列表）")
             .setItems(labels) { _, which ->
-                if (which != currentPos) rv.smoothScrollToPosition(which)
+                if (which != currentPos) jumpTo(which)
             }
             .show()
     }
@@ -1690,10 +1716,25 @@ class FeedActivity : Activity() {
                 return super.dispatchKeyEvent(event)
             }
             if (listVisible) {
+                val f = currentFocus
+                val inList = f != null && isDescendant(plList, f)
+                val inTabs = f != null && isDescendant(plTabs, f)
                 when (k) {
                     KeyEvent.KEYCODE_BACK -> {
-                        finish()
+                        if (inTabs) finish() else focusSelectedTab()
                         return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (inList) {
+                            focusSelectedTab()
+                            return true
+                        }
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (inTabs) {
+                            if (currentPos in items.indices) focusListItem(currentPos) else focusListItem(0)
+                            return true
+                        }
                     }
                     KeyEvent.KEYCODE_MENU -> {
                         showMenu()

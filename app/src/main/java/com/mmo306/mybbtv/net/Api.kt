@@ -558,14 +558,15 @@ object Api {
 
     // ---------------- search ----------------
 
-    suspend fun search(keyword: String, page: Int): List<VideoItem> {
+    suspend fun search(keyword: String, page: Int, order: String = "totalrank"): List<VideoItem> {
         val r = api(
             "https://api.bilibili.com", "/x/web-interface/wbi/search/type",
-            mapOf(
+            linkedMapOf(
                 "search_type" to "video",
                 "keyword" to keyword,
                 "page" to page.toString(),
-                "page_size" to "20"
+                "page_size" to "20",
+                "order" to order
             ),
             signed = true
         )
@@ -585,6 +586,74 @@ object Api {
                 ownerName = j.str("author")
             )
         }
+    }
+
+    /** 搜索联想词 */
+    suspend fun searchSuggest(term: String): List<String> {
+        if (term.isBlank()) return emptyList()
+        return try {
+            val url = "https://s.search.bilibili.com/main/suggest?term=" + enc(term)
+            val arr = withContext(Dispatchers.IO) {
+                val req = Request.Builder().url(url).build()
+                client.newCall(req).execute().use { resp ->
+                    val text = resp.body?.string() ?: ""
+                    val root = try {
+                        JsonParser.parseString(text).asJsonObject
+                    } catch (_: Exception) {
+                        JsonObject()
+                    }
+                    root.obj("result").arr("tag")
+                }
+            }
+            arr.objects().mapNotNull { j ->
+                val v = j.str("term").ifEmpty { j.str("value") }
+                if (v.isNotEmpty()) v else null
+            }.distinct().take(12)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** 搜索影视（番剧 / 影视） */
+    suspend fun searchPgc(keyword: String): List<VideoItem> {
+        val out = ArrayList<VideoItem>()
+        for (t in listOf("media_bangumi", "media_ft")) {
+            try {
+                val r = api(
+                    "https://api.bilibili.com", "/x/web-interface/wbi/search/type",
+                    linkedMapOf(
+                        "search_type" to t,
+                        "keyword" to keyword,
+                        "page" to "1",
+                        "page_size" to "20"
+                    ),
+                    signed = true
+                )
+                if (r.int("code") != 0) continue
+                for (j in r.obj("data").arr("result").objects()) {
+                    val title = j.str("title").replace(Regex("<[^>]+>"), "")
+                    val sub = ArrayList<String>()
+                    val desc = j.str("desc")
+                    if (desc.isNotBlank()) sub.add(desc)
+                    val styles = j.str("styles")
+                    if (styles.isNotBlank()) sub.add(styles)
+                    val score = j.obj("rating").str("score")
+                    if (score.isNotBlank() && score != "0.0") sub.add("评分 " + score)
+                    out.add(
+                        VideoItem(
+                            title = title,
+                            cover = fixCover(j.str("cover")),
+                            subtitle = sub.joinToString(" · "),
+                            seasonId = j.long("season_id"),
+                            badge = j.str("season_type_name").ifEmpty { "影视" },
+                            kind = 1
+                        )
+                    )
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return out
     }
 
     // ---------------- play url ----------------
@@ -811,17 +880,18 @@ object Api {
         }
     }
 
-    suspend fun danmakuAll(cid: Long, durationSec: Long): List<Danmaku> = coroutineScope {
+    suspend fun danmakuAll(cid: Long, durationSec: Long): List<Danmaku> {
         val segs = ((durationSec + 359) / 360).toInt().coerceIn(1, 120)
-        (1..segs).map { i ->
-            async(Dispatchers.IO) {
-                try {
-                    val bytes = danmakuSeg(cid, i)
-                    if (bytes.isEmpty()) emptyList() else DanmakuParser.parse(bytes)
-                } catch (_: Exception) {
-                    emptyList<Danmaku>()
-                }
+        val out = ArrayList<Danmaku>()
+        for (i in 1..segs) {
+            try {
+                val bytes = danmakuSeg(cid, i)
+                if (bytes.isNotEmpty()) out.addAll(DanmakuParser.parse(bytes))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             }
-        }.awaitAll().flatten()
+        }
+        return out
     }
 }

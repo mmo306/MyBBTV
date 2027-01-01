@@ -26,6 +26,7 @@ class SettingsActivity : Activity() {
     private lateinit var container: LinearLayout
     private var page = 0
     private var attachedScale = 100
+    private var pendingFocusIndex = -1
 
     private val qnNames = mapOf(127 to "自动", 120 to "4K", 80 to "1080P", 64 to "720P", 32 to "480P", 16 to "360P")
     private val areaOptions = intArrayOf(10, 15, 20, 25, 30, 40, 50)
@@ -81,7 +82,10 @@ class SettingsActivity : Activity() {
             box.addView(s)
         }
         if (onClick != null) {
-            box.setOnClickListener { onClick() }
+            box.setOnClickListener {
+                pendingFocusIndex = container.indexOfChild(box)
+                onClick()
+            }
             box.setOnFocusChangeListener { v, focused ->
                 val sc = if (focused) 1.02f else 1f
                 v.animate().scaleX(sc).scaleY(sc).setDuration(110).start()
@@ -94,7 +98,12 @@ class SettingsActivity : Activity() {
 
     private fun clear() {
         container.removeAllViews()
-        container.post { (container.parent as? ScrollView)?.scrollTo(0, 0) }
+        container.post {
+            (container.parent as? ScrollView)?.scrollTo(0, 0)
+            val idx = if (pendingFocusIndex in 0 until container.childCount) pendingFocusIndex else 0
+            pendingFocusIndex = -1
+            if (idx in 0 until container.childCount) container.getChildAt(idx).requestFocus()
+        }
     }
 
     private fun onOff(b: Boolean) = if (b) "开" else "关"
