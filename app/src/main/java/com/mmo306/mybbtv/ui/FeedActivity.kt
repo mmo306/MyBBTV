@@ -295,6 +295,7 @@ class FeedActivity : Activity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                com.mmo306.mybbtv.AppLog.e("Feed", "onPlayerError usingDurl=" + usingDurl + " code=" + error.errorCode + " name=" + error.errorCodeName + " msg=" + error.message, error)
                 if (!usingDurl) {
                     val h = activeHolder()
                     val it = items.getOrNull(currentPos)
