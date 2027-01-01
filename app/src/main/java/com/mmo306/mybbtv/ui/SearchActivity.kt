@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mmo306.mybbtv.R
+import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,7 @@ class SearchActivity : Activity() {
     private var loading = false
     private var hasMore = true
     private var job: Job? = null
+    private var results: ArrayList<VideoItem> = ArrayList()
     private lateinit var et: EditText
     private lateinit var rv: RecyclerView
 
@@ -66,8 +68,9 @@ class SearchActivity : Activity() {
         hasMore = true
         loading = false
         job?.cancel()
-        adapter = VideoAdapter(mutableListOf(), true) { v -> DetailActivity.start(this, v) }
+        adapter = VideoAdapter(mutableListOf()) { v -> openInFeed(v) }
         rv.adapter = adapter
+        results = ArrayList()
         rv.scrollToPosition(0)
         loadPage()
     }
@@ -85,7 +88,13 @@ class SearchActivity : Activity() {
             try {
                 val list = Api.search(kw, p)
                 val ad = adapter ?: return@launch
-                if (p == 1) ad.setAll(list) else ad.addAll(list)
+                if (p == 1) {
+                    results = ArrayList(list)
+                    ad.setAll(list)
+                } else {
+                    results.addAll(list)
+                    ad.addAll(list)
+                }
                 if (list.isEmpty()) hasMore = false else page = p + 1
             } catch (e: CancellationException) {
                 throw e
@@ -95,6 +104,11 @@ class SearchActivity : Activity() {
                 loading = false
             }
         }
+    }
+
+    private fun openInFeed(v: VideoItem) {
+        val idx = results.indexOfFirst { it.bvid == v.bvid && it.bvid.isNotEmpty() }
+        FeedActivity.start(this, results, if (idx >= 0) idx else 0, "搜索：" + keyword)
     }
 
     override fun onDestroy() {

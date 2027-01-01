@@ -6,7 +6,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.mmo306.mybbtv.fixCover
 import com.mmo306.mybbtv.formatCount
-import com.mmo306.mybbtv.model.Episode
 import com.mmo306.mybbtv.model.PlayData
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.player.Danmaku
@@ -52,7 +51,6 @@ object Api {
 
     fun isLogin(): Boolean = prefs.getBoolean("isLogin", false)
     fun loginName(): String = prefs.getString("uname", "") ?: ""
-    fun loginFace(): String = prefs.getString("face", "") ?: ""
 
     fun logout() {
         CookieStore.clear()
@@ -119,7 +117,7 @@ object Api {
         }
     }
 
-    /** 刷新登录态与 wbi key */
+    /** 刷新登录态与 wbi key（nav 接口） */
     suspend fun refreshNav(): JsonObject {
         val r = api("https://api.bilibili.com", "/x/web-interface/nav")
         val d = r.obj("data")
@@ -133,8 +131,6 @@ object Api {
         prefs.edit()
             .putBoolean("isLogin", login)
             .putString("uname", if (login) d.str("uname") else "")
-            .putString("face", if (login) d.str("face") else "")
-            .putLong("mid", if (login) d.long("mid") else 0L)
             .apply()
         return r
     }
@@ -147,140 +143,54 @@ object Api {
         val parts = ArrayList<String>()
         if (owner.str("name").isNotBlank()) parts.add(owner.str("name"))
         if (stat.long("view") > 0) parts.add(formatCount(stat.long("view")) + "播放")
-        val badge = j.obj("rcmd_reason").str("content")
         return VideoItem(
-            kind = 0,
             bvid = j.str("bvid"),
-            aid = j.long("aid"),
+            aid = j.long("aid").let { if (it > 0) it else j.long("id") },
             cid = j.long("cid"),
             title = j.str("title"),
             cover = fixCover(j.str("pic")),
             subtitle = parts.joinToString(" · "),
             durationSec = parseDurationValue(j.get("duration")),
-            badge = badge
+            badge = j.obj("rcmd_reason").str("content"),
+            ownerName = owner.str("name"),
+            ownerFace = fixCover(owner.str("face")),
+            viewCount = stat.long("view"),
+            likeCount = stat.long("like"),
+            danmakuCount = stat.long("danmaku"),
+            replyCount = stat.long("reply"),
+            coinCount = stat.long("coin"),
+            favCount = stat.long("favorite")
         )
     }
 
-    private fun parsePgc(j: JsonObject, seasonType: Int): VideoItem {
-        var score = j.str("score")
-        if (score.isBlank()) score = j.obj("rating").str("score")
-        val parts = ArrayList<String>()
-        if (j.str("index_show").isNotBlank()) parts.add(j.str("index_show"))
-        if (score.isNotBlank() && score != "0.0") parts.add("评分 $score")
-        val st = j.int("season_type").let { if (it > 0) it else seasonType }
-        return VideoItem(
-            kind = 1,
-            seasonId = j.long("season_id"),
-            title = j.str("title"),
-            cover = fixCover(j.str("cover")),
-            subtitle = parts.joinToString(" · "),
-            badge = j.str("badge"),
-            seasonType = st
-        )
-    }
+    // ---------------- feeds ----------------
 
-    // ---------------- home feeds ----------------
-
-    suspend fun popular(pn: Int, ps: Int = 20): List<VideoItem> {
+    /** 首页推荐流（wbi 签名接口），每次返回 10 条 */
+    suspend fun feedRcmd(idx: Int, ps: Int = 10): List<VideoItem> {
         val r = api(
-            "https://api.bilibili.com", "/x/web-interface/popular",
-            mapOf("ps" to ps.toString(), "pn" to pn.toString())
+            "https://api.bilibili.com", "/x/web-interface/wbi/index/top/feed/rcmd",
+            linkedMapOf(
+                "version" to "1",
+                "feed_version" to "V8",
+                "homepage_ver" to "1",
+                "ps" to ps.toString(),
+                "fresh_idx" to idx.toString(),
+                "brush" to idx.toString(),
+                "fresh_type" to "4"
+            ),
+            signed = true
         )
-        return r.obj("data").arr("list").objects().map { parseVideo(it) }
-    }
-
-    suspend fun ranking(rid: Int): List<VideoItem> {
-        val r = api(
-            "https://api.bilibili.com", "/x/web-interface/ranking/v2",
-            mapOf("rid" to rid.toString(), "type" to "all")
-        )
-        return r.obj("data").arr("list").objects().map { parseVideo(it) }
-    }
-
-    suspend fun newlist(rid: Int, pn: Int): List<VideoItem> {
-        val r = api(
-            "https://api.bilibili.com", "/x/web-interface/newlist",
-            mapOf("rid" to rid.toString(), "type" to "0", "ps" to "20", "pn" to pn.toString())
-        )
-        return r.obj("data").arr("archives").objects().map { parseVideo(it) }
-    }
-
-    suspend fun feedRcmd(idx: Int): List<VideoItem> {
-        val r = api(
-            "https://api.bilibili.com", "/x/web-interface/index/top/feed/rcmd",
-            mapOf("ps" to "12", "fresh_idx" to idx.toString())
-        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "推荐加载失败" })
         return r.obj("data").arr("item").objects()
-            .filter { it.str("goto") == "av" || it.str("goto").isEmpty() }
+            .filter { it.str("goto") == "av" }
             .map { parseVideo(it) }
     }
 
-    suspend fun pgcIndex(seasonType: Int, page: Int, order: Int = 3): List<VideoItem> {
-        val params = linkedMapOf(
-            "page" to page.toString(),
-            "season_type" to seasonType.toString(),
-            "pagesize" to "20",
-            "type" to "1",
-            "order" to order.toString(),
-            "st" to "1",
-            "sort" to "0",
-            "season_version" to "-1",
-            "spoken_language_type" to "-1",
-            "area" to "-1",
-            "is_finish" to "-1",
-            "copyright" to "-1",
-            "season_status" to "-1",
-            "season_month" to "-1",
-            "year" to "-1",
-            "style_id" to "-1"
-        )
-        val r = api("https://api.bilibili.com", "/pgc/season/index/result", params)
-        return r.obj("data").arr("list").objects().map { parsePgc(it, seasonType) }
-    }
-
-    // ---------------- detail ----------------
-
-    suspend fun videoView(bvid: String): JsonObject {
-        val r = api("https://api.bilibili.com", "/x/web-interface/view", mapOf("bvid" to bvid))
+    /** 视频详情（wbi 签名版，未签名接口会被风控返回 HTML） */
+    suspend fun videoDetail(bvid: String): JsonObject {
+        val r = api("https://api.bilibili.com", "/x/web-interface/wbi/view", mapOf("bvid" to bvid), signed = true)
         if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "视频信息获取失败" })
         return r.obj("data")
-    }
-
-    suspend fun related(bvid: String): List<VideoItem> {
-        val r = api("https://api.bilibili.com", "/x/web-interface/archive/related", mapOf("bvid" to bvid))
-        return r.arr("data").objects().map { parseVideo(it) }
-    }
-
-    suspend fun pgcSeason(seasonId: Long): JsonObject {
-        val r = api("https://api.bilibili.com", "/pgc/view/web/season", mapOf("season_id" to seasonId.toString()))
-        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "番剧信息获取失败" })
-        return r.obj("result")
-    }
-
-    suspend fun history(): List<VideoItem> {
-        val r = api(
-            "https://api.bilibili.com", "/x/web-interface/history/cursor",
-            mapOf("ps" to "20", "type" to "archive")
-        )
-        if (r.int("code") != 0) return emptyList()
-        return r.obj("data").arr("list").objects().map { j ->
-            val h = j.obj("history")
-            var bvid = j.str("bvid")
-            if (bvid.isEmpty()) bvid = h.str("bvid")
-            var aid = j.long("aid")
-            if (aid == 0L) aid = h.long("oid")
-            VideoItem(
-                kind = 0,
-                bvid = bvid,
-                aid = aid,
-                cid = j.long("cid"),
-                title = j.str("title"),
-                cover = fixCover(j.str("cover")),
-                subtitle = j.str("author_name"),
-                durationSec = j.long("duration"),
-                badge = j.str("badge")
-            )
-        }
     }
 
     // ---------------- search ----------------
@@ -303,39 +213,34 @@ object Api {
             if (j.str("author").isNotBlank()) parts.add(j.str("author"))
             if (j.str("play").isNotBlank()) parts.add(j.str("play") + "播放")
             VideoItem(
-                kind = 0,
                 bvid = j.str("bvid"),
                 aid = j.long("aid"),
                 title = plain,
                 cover = fixCover(j.str("pic")),
                 subtitle = parts.joinToString(" · "),
-                durationSec = parseDurationValue(j.get("duration"))
+                durationSec = parseDurationValue(j.get("duration")),
+                ownerName = j.str("author")
             )
         }
     }
 
     // ---------------- play url ----------------
 
-    suspend fun play(ep: Episode, qn: Int, useDurl: Boolean = false): PlayData {
-        val fnval = if (useDurl) "0" else "4048"
+    suspend fun play(bvid: String, cid: Long, qn: Int, useDurl: Boolean = false): PlayData {
         val params = linkedMapOf(
-            "cid" to ep.cid.toString(),
+            "bvid" to bvid,
+            "cid" to cid.toString(),
             "qn" to qn.toString(),
-            "fnval" to fnval,
+            "fnval" to (if (useDurl) "0" else "4048"),
             "fnver" to "0",
-            "fourk" to "1",
-            "try_look" to "1"
+            "fourk" to "1"
         )
-        val root: JsonObject
-        if (ep.epId > 0) {
-            params["ep_id"] = ep.epId.toString()
-            if (ep.bvid.isNotEmpty()) params["bvid"] = ep.bvid
-            root = api("https://api.bilibili.com", "/pgc/player/web/playurl", params, signed = true)
-        } else {
-            if (ep.bvid.isNotEmpty()) params["bvid"] = ep.bvid
-            if (ep.aid > 0) params["aid"] = ep.aid.toString()
-            root = api("https://api.bilibili.com", "/x/player/wbi/playurl", params, signed = true)
+        if (!useDurl) {
+            params["try_look"] = "1"
+            params["web_location"] = "1315873"
+            params["voice_balance"] = "0"
         }
+        val root = api("https://api.bilibili.com", "/x/player/wbi/playurl", params, signed = true)
 
         val data = when {
             root.has("data") && root.get("data").isJsonObject -> root.obj("data")
@@ -343,8 +248,7 @@ object Api {
             else -> JsonObject()
         }
         if (root.int("code") != 0 || data.size() == 0) {
-            val msg = root.str("message").ifEmpty { root.obj("result").str("message") }
-            throw IOException(msg.ifEmpty { "获取播放地址失败" })
+            throw IOException(root.str("message").ifEmpty { "获取播放地址失败" })
         }
 
         val qArr = data.arr("accept_quality")
