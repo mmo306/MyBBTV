@@ -915,7 +915,7 @@ class FeedActivity : Activity() {
     }
 
     private fun updateSubtitle(h: FeedAdapter.VH) {
-        if (!Prefs.subtitleOn || subs.isEmpty()) {
+        if (!Prefs.subtitleOn || subs.isEmpty() || overlayVisible || listVisible || panelVisible) {
             if (h.tvSubtitle.visibility != View.GONE) h.tvSubtitle.visibility = View.GONE
             return
         }
