@@ -811,7 +811,10 @@ class FeedActivity : Activity() {
     private fun updateAccountPill() {
         try {
             if (Api.isLogin() && Api.loginFace().isNotBlank()) {
-                plAccountAvatar.load(coverUrl(Api.loginFace(), "@80w_80h_1c")) { crossfade(false) }
+                plAccountAvatar.load(coverUrl(Api.loginFace(), "@80w_80h_1c")) {
+                    crossfade(false)
+                    transformations(coil.transform.RoundedCornersTransformation(12f * resources.displayMetrics.density))
+                }
             } else {
                 plAccountAvatar.setImageDrawable(null)
             }

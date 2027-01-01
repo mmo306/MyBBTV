@@ -511,8 +511,73 @@ object Api {
     }
 
     /** UP 主投稿视频（按发布时间倒序） */
+    private fun md5Hex(str: String): String {
+        val d = java.security.MessageDigest.getInstance("MD5").digest(str.toByteArray(Charsets.UTF_8))
+        return d.joinToString("") { "%02x".format(it) }
+    }
+
+    /** UP 主投稿（App 接口，风控较松）：/x/v2/space/archive/cursor */
+    private suspend fun userVideosApp(mid: Long, ps: Int): List<VideoItem> = withContext(Dispatchers.IO) {
+        val params = sortedMapOf<String, String>()
+        params["appkey"] = "dfca71928277209b"
+        params["build"] = "8430300"
+        params["channel"] = "master"
+        params["c_locale"] = "zh_CN"
+        params["mobi_app"] = "android"
+        params["order"] = "pubdate"
+        params["platform"] = "android"
+        params["pn"] = "1"
+        params["ps"] = ps.toString()
+        params["qn"] = "80"
+        params["s_locale"] = "zh_CN"
+        params["statistics"] = "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}"
+        params["ts"] = (System.currentTimeMillis() / 1000).toString()
+        params["version"] = "8.43.0"
+        params["vmid"] = mid.toString()
+        val query = params.entries.joinToString("&") { (k, v) -> enc(k) + "=" + enc(v) }
+        val sign = md5Hex(query + "b5475a8825547a4fc26c7d518eaaa02e")
+        val url = "https://app.bilibili.com/x/v2/space/archive/cursor?$query&sign=$sign"
+        val req = Request.Builder().url(url)
+            .header("User-Agent", "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2")
+            .header("Referer", "https://www.bilibili.com/")
+            .build()
+        val text = client.newCall(req).execute().use { resp -> resp.body?.string() ?: "" }
+        val r = try { JsonParser.parseString(text).asJsonObject } catch (_: Exception) { JsonObject() }
+        com.mmo306.mybbtv.AppLog.d("Api.userVideos", "app code=" + r.int("code") + " msg=" + r.str("message") + " n=" + r.obj("data").arr("item").size())
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "App 投稿接口失败" })
+        val items = r.obj("data").arr("item").objects()
+        items.map { j ->
+            val stat = j.obj("stat")
+            val owner = j.obj("owner")
+            val aid = j.str("param").toLongOrNull() ?: j.long("aid")
+            VideoItem(
+                bvid = j.str("bvid"),
+                aid = aid,
+                cid = j.long("first_cid").let { if (it > 0) it else j.long("cid") },
+                title = j.str("title"),
+                cover = fixCover(j.str("cover")),
+                subtitle = "",
+                durationSec = j.long("duration"),
+                ownerName = owner.str("name").ifEmpty { j.str("author") },
+                ownerMid = owner.long("mid").let { if (it > 0) it else mid },
+                viewCount = stat.long("play").let { if (it > 0) it else j.long("play") },
+                pubdate = j.long("ctime")
+            )
+        }
+    }
+
     suspend fun userVideos(mid: Long, ps: Int = 30): List<VideoItem> {
         if (mid <= 0L) return emptyList()
+        // 1) 优先 App 接口
+        val appList = try {
+            userVideosApp(mid, ps)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (appList.isNotEmpty()) return appList
+        // 2) Web 空间接口（wbi + 完整 dm 参数）
         var r = try {
             api(
                 "https://api.bilibili.com", "/x/space/wbi/arc/search",
@@ -533,11 +598,12 @@ object Api {
                 ),
                 signed = true
             )
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             JsonObject()
         }
         if (r.int("code") != 0 || r.obj("data").obj("list").arr("vlist").size() == 0) {
-            // wbi 接口被风控时的兜底：非 wbi 空间投稿接口
             r = try {
                 api(
                     "https://api.bilibili.com", "/x/space/arc/search",
@@ -546,7 +612,9 @@ object Api {
                         "keyword" to "", "order" to "pubdate", "platform" to "web", "jsonp" to "jsonp"
                     )
                 )
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 JsonObject()
             }
         }
@@ -556,16 +624,16 @@ object Api {
             VideoItem(
                 bvid = j.str("bvid"),
                 aid = j.long("aid"),
+                cid = j.long("cid"),
                 title = j.str("title"),
                 cover = fixCover(j.str("pic")),
+                subtitle = "",
                 durationSec = parseDurationValue(j.get("length")),
-                ownerName = j.str("author"),
-                ownerMid = j.long("mid"),
-                viewCount = j.long("play"),
-                pubdate = j.long("created"),
-                badge = "UP"
+                ownerName = j.obj("author").str("name"),
+                ownerMid = mid,
+                viewCount = j.obj("stat").long("view")
             )
-        }.sortedByDescending { it.pubdate }
+        }
     }
 
     /** 相关推荐 */

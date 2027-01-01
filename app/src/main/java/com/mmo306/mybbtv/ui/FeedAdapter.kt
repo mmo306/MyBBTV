@@ -227,7 +227,11 @@ class FeedAdapter(
         if (item.ownerFace.isBlank()) {
             holder.btnUpAvatar.setImageDrawable(null)
         } else {
-            holder.btnUpAvatar.load(coverUrl(item.ownerFace, "@80w_80h_1c")) { crossfade(false) }
+            val ar = 20f * holder.view.resources.displayMetrics.density
+            holder.btnUpAvatar.load(coverUrl(item.ownerFace, "@80w_80h_1c")) {
+                crossfade(false)
+                transformations(RoundedCornersTransformation(ar))
+            }
         }
         val meta = ArrayList<String>()
         meta.add("@" + item.ownerName.ifBlank { "UP主" })

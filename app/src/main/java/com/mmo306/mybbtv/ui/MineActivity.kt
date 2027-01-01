@@ -85,7 +85,10 @@ class MineActivity : Activity() {
             if (Api.loginMid() > 0) info.append("UID ").append(Api.loginMid())
             tvInfo.text = info.toString().ifBlank { "已登录 B站 账号" }
             if (Api.loginFace().isNotBlank()) {
-                avatar.load(coverUrl(Api.loginFace(), "@200w_200h_1c")) { crossfade(false) }
+                avatar.load(coverUrl(Api.loginFace(), "@200w_200h_1c")) {
+                    crossfade(false)
+                    transformations(coil.transform.RoundedCornersTransformation(38f * resources.displayMetrics.density))
+                }
             }
             btnAccount.text = "退出登录"
         } else {
