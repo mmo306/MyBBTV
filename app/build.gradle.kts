@@ -27,19 +27,17 @@ android {
     productFlavors {
         create("arm32") {
             dimension = "abi"
-            versionNameSuffix = "-arm32"
-            manifestPlaceholders["appLabel"] = "MyBBTV 32位"
+            manifestPlaceholders["appLabel"] = "MyBB TV"
             ndk { abiFilters += "armeabi-v7a" }
         }
         create("arm64") {
             dimension = "abi"
-            versionNameSuffix = "-arm64"
-            manifestPlaceholders["appLabel"] = "MyBBTV 64位"
+            manifestPlaceholders["appLabel"] = "MyBB TV"
             ndk { abiFilters += "arm64-v8a" }
         }
         create("universal") {
             dimension = "abi"
-            manifestPlaceholders["appLabel"] = "MyBBTV"
+            manifestPlaceholders["appLabel"] = "MyBB TV"
             ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         }
     }

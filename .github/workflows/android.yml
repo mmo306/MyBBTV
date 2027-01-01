@@ -81,14 +81,10 @@ jobs:
       - name: Compose release notes
         if: startsWith(github.ref, 'refs/tags/')
         run: |
+          REL_NAME="${GITHUB_REF_NAME#v}"
+          echo "REL_NAME=$REL_NAME" >> "$GITHUB_ENV"
           {
-            echo "## MyBBTV ${GITHUB_REF_NAME}"
-            echo ""
-            echo "## 特别鸣谢"
-            echo ""
-            echo "感谢开源项目 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)：本项目的接口调用方式、wbi 签名与部分功能逻辑参考了该项目，界面与交互为独立实现。"
-            echo ""
-            echo "## 更新内容"
+            echo "致谢开源项目 [PiliPlus](https://github.com/bggRGjQaUbCoE/PiliPlus)"
             echo ""
             git log -1 --pretty=%B
           } > notes.md
@@ -98,6 +94,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ github.ref_name }}
+          name: ${{ env.REL_NAME }}
           body_path: notes.md
           files: dist/*.apk
