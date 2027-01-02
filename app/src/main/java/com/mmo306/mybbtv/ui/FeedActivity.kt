@@ -271,6 +271,7 @@ class FeedActivity : Activity() {
     private var panelVisible = false
     private var panelPage = 0
     private var okLongFired = false
+    private var okDownWhenOverlay = false
     private var wasLoggedIn = false
     private var speed = 1f
     private var readyPos = -1
@@ -3151,6 +3152,9 @@ class FeedActivity : Activity() {
             }
             if (isOkKey(k)) {
                 if (panelVisible || listVisible) return super.dispatchKeyEvent(event)
+                // 记录按下 OK 时控件是否可见：若按下时控件可见（由控件自己处理），松手时不要再触发一次 togglePlay
+                val downOverlay = okDownWhenOverlay
+                okDownWhenOverlay = false
                 if (currentSeasonItem() != null) {
                     handler.removeCallbacks(longPressTask)
                     okLongFired = false
@@ -3168,7 +3172,7 @@ class FeedActivity : Activity() {
                 }
                 handler.removeCallbacks(longPressTask)
                 if (!overlayVisible) {
-                    if (!okLongFired) togglePlay()
+                    if (!okLongFired && !downOverlay) togglePlay()
                     okLongFired = false
                     return true
                 }
@@ -3180,6 +3184,7 @@ class FeedActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (isOkKey(k) && event.repeatCount == 0) okDownWhenOverlay = overlayVisible
             val digit = digitOfKey(k)
             if (digit >= 0) {
                 val act = Prefs.remoteKey(digit)
