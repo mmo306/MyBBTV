@@ -4,13 +4,13 @@
 - 工程：`/root/workspace/MyBBTV`（Kotlin + Android View + Media3 ExoPlayer 1.4.1 + OkHttp + Gson + Coil 2.6）
 - GitHub：`mmo306/MyBBTV`（公开）；官网 Pages：`https://mmo306.github.io/MyBBTV/`（docs/ 目录）
 - 包名 `com.mmo306.mybbtv`，minSdk 23，compileSdk 35，targetSdk 35；应用显示名 **MyBB TV**（manifestPlaceholders appLabel，所有 flavor 相同，无 32/64 后缀）
-- 三个 flavor：arm32 / arm64 / universal；versionName 2.6.3、versionCode 35（已发布 v2.6.3）
+- 三个 flavor：arm32 / arm64 / universal；versionName 2.6.4、versionCode 36（已发布 v2.6.4）
 - 许可证：GPL-3.0（LICENSE，仿 PiliPlus）
 - 固定签名：GitHub Secrets（SIGN_KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS=lumusic / KEY_PASSWORD，LuMusicTV 备份 keystore，CN=Lu Music TV）。本地不可写 .jks/.keystore（安全策略），测试/发布包一律走 CI。
 - CI：`.github/workflows/android.yml`；push main → 构建并上传 artifact `MyBBTV-apks`（不发 Release）；push tag `v*` → 发布 Release（名称=版本号不带 v，说明=提交信息+致谢 PiliPlus）。构建产物命名 `MyBBTV_android_<ver>_<sha7>_<abi>.apk`。
 
 ## 发版流程
-1. 改 `app/build.gradle.kts` versionCode/versionName（当前 2.6.3 / 35），提交详细 commit message（作为 Release 说明）。
+1. 改 `app/build.gradle.kts` versionCode/versionName（当前 2.6.4 / 36），提交详细 commit message（作为 Release 说明）。
 2. 推送 main 或直接推 tag `vX.Y.Z`（CI Release workflow 需要 tag push 事件）。
 3. 网络特殊：本机 `github.com:443` 经常不可达，`/etc/hosts` 把 github.com→20.205.243.166、api.github.com→20.205.243.168 可通；`git push` 仍可能失败 → 用 GitHub API 推提交（blobs→trees→commits→PATCH refs/heads/main，创建 tag：POST /git/refs refs/tags/vX.Y.Z），触发 CI。
 4. `gh run list/watch`，`gh release download` 下载 APK，拷到 `/sdcard/Download/DSH-Go/MyBBTV/`。
