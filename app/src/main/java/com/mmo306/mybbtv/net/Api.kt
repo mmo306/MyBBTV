@@ -14,6 +14,7 @@ import com.mmo306.mybbtv.player.DanmakuParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.async
@@ -933,7 +934,7 @@ object Api {
     suspend fun favList(folderId: Long, pn: Int): List<VideoItem> {
         val r = api(
             "https://api.bilibili.com", "/x/v3/fav/resource/list",
-            mapOf("media_id" to folderId.toString(), "pn" to pn.toString(), "ps" to "20", "keyword" to "", "order" to "mtime", "type" to "0", "tid" to "0")
+            linkedMapOf("media_id" to folderId.toString(), "pn" to pn.toString(), "ps" to "20", "keyword" to "", "order" to "mtime", "type" to "0", "tid" to "0", "platform" to "web")
         )
         if (r.int("code") != 0) return emptyList()
         return r.obj("data").arr("medias").objects().map { j ->
@@ -1476,23 +1477,29 @@ object Api {
 
     suspend fun danmakuAll(cid: Long, durationSec: Long): List<Danmaku> {
         val segs = ((durationSec + 359) / 360).toInt().coerceIn(1, 120)
-        // 超长视频有几十段（每段 6 分钟），串行拉取要几十秒；按批并行，减少等待与占用
+        // 超长视频有几十段（每段 6 分钟）；小批量并行，失败段重试一次，段间稍作间隔避免被限流
         val out = ArrayList<Danmaku>()
-        val batch = 4
+        val batch = 3
         var start = 1
         while (start <= segs) {
             val end = (start + batch - 1).coerceAtMost(segs)
             val parts = coroutineScope {
                 (start..end).map { i ->
                     async {
-                        try {
-                            val bytes = danmakuSeg(cid, i)
-                            if (bytes.isNotEmpty()) DanmakuParser.parse(bytes) else emptyList<Danmaku>()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            emptyList<Danmaku>()
+                        for (attempt in 0..1) {
+                            try {
+                                val bytes = danmakuSeg(cid, i)
+                                if (bytes.isNotEmpty()) return@async DanmakuParser.parse(bytes)
+                                break
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                if (attempt == 0) {
+                                    try { delay(200) } catch (_: Exception) {}
+                                }
+                            }
                         }
+                        emptyList<Danmaku>()
                     }
                 }.awaitAll()
             }

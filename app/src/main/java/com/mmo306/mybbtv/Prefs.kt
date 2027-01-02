@@ -28,7 +28,7 @@ object Prefs {
         set(v) = sp.edit().putInt("danmaku_size", v.coerceIn(0, 2)).apply()
 
     var danmakuColor: Boolean
-        get() = sp.getBoolean("danmaku_color", true)
+        get() = sp.getBoolean("danmaku_color", false)
         set(v) = sp.edit().putBoolean("danmaku_color", v).apply()
 
     /** 弹幕不透明度百分比 */
@@ -246,6 +246,11 @@ object Prefs {
     var libraryDual: Boolean
         get() = sp.getBoolean("library_dual", false)
         set(v) = sp.edit().putBoolean("library_dual", v).apply()
+
+    /** 搜索历史（每行一个词条，最新在最前） */
+    var searchHistory: String
+        get() = sp.getString("search_history", "") ?: ""
+        set(v) = sp.edit().putString("search_history", v).apply()
 
     /** 遥控器数字键(0-9)自定义动作：none/history/account/settings/search/search_clear */
     fun remoteKey(digit: Int): String = sp.getString("remote_key_" + digit, "none") ?: "none"

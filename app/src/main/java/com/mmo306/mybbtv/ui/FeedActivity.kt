@@ -1530,10 +1530,16 @@ class FeedActivity : Activity() {
         dmCid = cid
         dmJob = scope.launch {
             try {
-                holder.danmaku.setDanmaku(Api.danmakuAll(cid, durMs / 1000))
+                val list = Api.danmakuAll(cid, durMs / 1000)
+                if (list.isEmpty()) {
+                    // 拉取失败/被限流：允许稍后再试，避免一直卡在空弹幕
+                    if (dmCid == cid) dmCid = -1L
+                }
+                holder.danmaku.setDanmaku(list)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                if (dmCid == cid) dmCid = -1L
             }
         }
     }

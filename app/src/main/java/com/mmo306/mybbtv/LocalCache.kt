@@ -37,7 +37,7 @@ object LocalCache {
     }
 
     @Synchronized
-    fun save(name: String, list: List<VideoItem>, cap: Int = 1500) {
+    fun save(name: String, list: List<VideoItem>, cap: Int = 5000) {
         try {
             val f = fileOf(name) ?: return
             f.writeText(gson.toJson(list.take(cap)))

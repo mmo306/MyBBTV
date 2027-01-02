@@ -65,13 +65,26 @@ class DanmakuView @JvmOverloads constructor(
         }
 
     var positionProvider: () -> Long = { 0L }
+
     var playing: Boolean = true
+        set(value) {
+            field = value
+            removeCallbacks(ticker)
+            if (isAttachedToWindow) post(ticker)
+            invalidate()
+        }
     var danmakuEnabled: Boolean = true
 
+    private var tickerRunning = false
     private val ticker = object : Runnable {
         override fun run() {
+            tickerRunning = true
             invalidate()
-            if (playing) postDelayed(this, 16)
+            if (isAttachedToWindow) {
+                postDelayed(this, if (playing) 16 else 120)
+            } else {
+                tickerRunning = false
+            }
         }
     }
 
@@ -141,7 +154,6 @@ class DanmakuView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        playing = true
         removeCallbacks(ticker)
         post(ticker)
     }

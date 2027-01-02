@@ -250,9 +250,7 @@
                     android:paddingTop="2dp"
                     android:paddingEnd="6dp"
                     android:paddingBottom="2dp"
-                    android:progressBackgroundTint="#55FFFFFF"
-                    android:progressTint="@color/pink"
-                    android:secondaryProgressTint="#66FFD9E5"
+                    android:progressDrawable="@drawable/seek_progress"
                     android:splitTrack="false"
                     android:thumb="@drawable/seek_thumb" />
             </LinearLayout>

@@ -37,6 +37,7 @@ class SearchActivity : Activity() {
     private var attachedScale = 100
 
     private lateinit var tvQuery: TextView
+    private lateinit var tvSuggestTitle: TextView
     private lateinit var rvKeys: RecyclerView
     private lateinit var rvSuggest: RecyclerView
     private lateinit var rvResults: RecyclerView
@@ -80,6 +81,7 @@ class SearchActivity : Activity() {
         fitSystemBars()
 
         tvQuery = findViewById(R.id.tvQuery)
+        tvSuggestTitle = findViewById(R.id.tvSuggestTitle)
         rvKeys = findViewById(R.id.rvKeys)
         rvSuggest = findViewById(R.id.rvSuggest)
         rvResults = findViewById(R.id.rvResults)
@@ -104,6 +106,7 @@ class SearchActivity : Activity() {
             query = term
             updateQueryText()
             runSearch(term)
+            focusRightPane()
         }
         rvSuggest.layoutManager = LinearLayoutManager(this)
         rvSuggest.adapter = suggestAdapter
@@ -192,13 +195,28 @@ class SearchActivity : Activity() {
         updateQueryText()
     }
 
+    private fun historyList(): List<String> =
+        Prefs.searchHistory.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private fun recordSearch(kw: String) {
+        val k = kw.trim()
+        if (k.isEmpty()) return
+        val list = ArrayList<String>()
+        list.add(k)
+        for (h in historyList()) if (h != k && list.size < 30) list.add(h)
+        Prefs.searchHistory = list.joinToString("\n")
+    }
+
     private fun updateQueryText() {
         tvQuery.text = query.ifEmpty { "输入关键字" }
         suggestJob?.cancel()
         if (query.isBlank()) {
-            suggestAdapter.setAll(emptyList())
+            // 空输入时显示历史搜索
+            tvSuggestTitle.text = "历史搜索"
+            suggestAdapter.setAll(historyList())
             return
         }
+        tvSuggestTitle.text = "猜你想搜"
         suggestJob = scope.launch {
             delay(280)
             val list = try {
@@ -210,6 +228,17 @@ class SearchActivity : Activity() {
             }
             suggestAdapter.setAll(list)
         }
+    }
+
+    /** 点词条触发搜索后，焦点自动移到右侧当前标签（默认综合） */
+    private fun focusRightPane() {
+        val target = when (tab) {
+            1 -> tabBangumi
+            2 -> tabMedia
+            3 -> tabVideo
+            else -> tabAll
+        }
+        target.post { target.requestFocus() }
     }
 
     private fun openSystemKeyboard() {
@@ -261,6 +290,7 @@ class SearchActivity : Activity() {
     private fun runSearch(kw: String) {
         if (kw.isBlank()) return
         keyword = kw
+        recordSearch(kw)
         loadResults(reset = true)
     }
 

@@ -297,9 +297,7 @@ class LibraryActivity : Activity() {
             if (list.isEmpty()) break
             fresh.addAll(list)
             guard++
-            // 增量：整页都已在缓存里，说明后面都是旧数据，停止继续拉取
-            if (cached.isNotEmpty() && list.all { cacheSet.contains(it.bvid) }) break
-            // 不再用「本页不足 pageSize 就停」：收藏夹/稍后等接口会过滤失效稿件，可能少返回但后面还有
+            // 不再用「本页不足 pageSize 就停」，也不因整页已在旧缓存里就提前停（旧缓存可能只是残缺的第一页）
             page++
         }
         if (cached.isEmpty()) {
@@ -337,7 +335,6 @@ class LibraryActivity : Activity() {
             if (res.items.isEmpty()) break
             fresh.addAll(res.items)
             pages++
-            if (cached.isNotEmpty() && res.items.all { cacheSet.contains(it.bvid) }) break
             if (!res.hasMore) break
             max = res.nextMax
             viewAt = res.nextViewAt
