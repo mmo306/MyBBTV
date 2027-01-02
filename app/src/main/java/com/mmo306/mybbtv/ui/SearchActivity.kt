@@ -14,6 +14,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.mmo306.mybbtv.Prefs
 import com.mmo306.mybbtv.R
 import com.mmo306.mybbtv.model.VideoItem
 import com.mmo306.mybbtv.net.Api
