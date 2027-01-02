@@ -53,6 +53,15 @@
 - TV 调试：`adb connect 192.168.5.104:5555`；screencap 截屏、uiautomator dump 看焦点；电视 logcat 不可读，看 `/sdcard/Android/data/com.mmo306.mybbtv/files/log/mybbtv.log`（App.kt 崩溃兜底写 `[Crash]`）。
 - README/官网加「☕ 支持 MyBB TV」（爱发电 https://afdian.com/a/mmo306，assets/screenshots/afdian.png）与「同作者其他作品 lanproxy」；lanproxy 仓库也加了同样板块（作品卡片为 MyBB TV，docs/mybbtv_icon.png）。
 
+
+## v2.6.10 ~ v2.6.15 更新要点（2027-01-02 晚）
+- v2.6.10：修复 Android 5.0/5.1 打开闪退 —— `resources.getColorStateList(id, theme)`、`activity.getColor` 是 API 23 方法，改用 `ContextCompat`。
+- v2.6.11：遥控器按键新增操作：弹幕开/关、字幕开/关、关注(追更)、点赞、踩、收藏（runRemoteAction 调 handleAction）；投币修复「非法访问」：改回 App 接口 `/x/v2/view/coin/add`，用 appkey 签名(dfca71928277209b / b5475a8825547a4fc26c7d518eaaa02e) + Cookie（`postSignedApp`，PiliPlus 同款，不需要 access_key），Web 接口 -401 兜底。
+- v2.6.12~v2.6.14：弹幕可读性调整：暗色圆角底 → 浅灰色描边（#FFD2D6DA，粗细=字高 7%，圆角连接，随不透明度）。
+- v2.6.15：触控修复（Activity.dispatchTouchEvent 手势：双击暂停/播放 onDoubleTap、屏幕横向滑动 seek（全屏 0.8×时长）、长按屏幕临时倍速、点画面空白 hideOverlay、控件 ▶/❚❚ 可点击 togglePlay、SeekBar onSeekStart/End 暂停 ticker 覆盖）；长按倍速（初始双击后长按，后按用户要求改为**单击切换**：绑定「切换倍速」的按键单击开启倍速、再按恢复，Prefs.playBoostSpeed 默认 3f 可选 1.5×~5×）；「遥控器自定义按键」更名「**遥控器相关**」并重构：按功能分类双列显示，点功能 → `captureKey` 按键监听绑定（任一 keyCode，存 Prefs `keymap` 字符串 "keycode=action;..."，自动迁移旧 remote_key_<digit>；同键覆盖、同功能只留一个键）；禁止绑定上下左右/OK/Enter/菜单/返回/音量/静音/电源/Home/待机等系统键；已绑定数字键在功能右下角显示圆圈数字 ⓪~⑨。
+- 2.6.15 曾以同版本号重建发布包（功能改动少时：删 release + 删 tag → 推新提交 → 重建同名 tag，让 tag workflow 重新生成同版本 Release 和 APK）。
+- 仓库 description / README / 官网功能卡片同步更新了遥控器相关、切换倍速、触控手势等介绍。
+
 ## 已知问题 / 待办
 - 进度球在电视上仍偶发被纵向拉长（用户暂时搁置）。
 - 超长视频（如 3 小时）缓冲久用户说算了不改；DASH 在电视大部分视频会立刻 IO 错误回退 durl（日志：ERROR_CODE_IO_UNSPECIFIED），回退后可播但只有较低清晰度；后续可查 MPD/BaseURL 原因（可能多 BaseURL 或 CDN 拒绝 Range）。
