@@ -206,6 +206,7 @@ class FeedActivity : Activity() {
     private val stripModeByBvid = HashMap<String, Int>()
     /** 横条排序：0 默认 / 1 最新发布 / 2 最多播放 */
     private var stripSort = 0
+    private var stripRaw: List<VideoItem> = emptyList()
     /** 相关推荐结果缓存，避免每次切回视频都重新请求/重新加载 */
     private val relateCache = HashMap<String, List<VideoItem>>()
     private var seasonEpisodes: List<VideoItem> = emptyList()
@@ -1282,7 +1283,8 @@ class FeedActivity : Activity() {
 
     private fun showSeasonStrip(holder: FeedAdapter.VH, bvid: String) {
         updateSortText(holder)
-        val list = seasonEpisodes
+        stripRaw = seasonEpisodes
+        val list = sortStrip(seasonEpisodes)
         if (list.isEmpty()) {
             fallbackRelated(holder, bvid)
             return
@@ -1782,14 +1784,16 @@ class FeedActivity : Activity() {
     private fun sortStrip(list: List<VideoItem>): List<VideoItem> = when (stripSort) {
         1 -> list.sortedByDescending { it.pubdate }
         2 -> list.sortedByDescending { it.viewCount }
+        3 -> list.reversed()
         else -> list
     }
 
     private fun updateSortText(h: FeedAdapter.VH) {
-        h.btnSort.text = when (stripSort) { 0 -> "排序"; 1 -> "最新"; else -> "最多" }
+        h.btnSort.text = when (stripSort) { 0 -> "排序"; 1 -> "最新"; 2 -> "最多"; else -> "倒序" }
     }
 
     private fun setStrip(holder: FeedAdapter.VH, bvid: String, rawList: List<VideoItem>, isUp: Boolean = true) {
+        stripRaw = rawList
         val list = sortStrip(rawList)
         updateSortText(holder)
         if (list.isEmpty()) {
@@ -1980,14 +1984,16 @@ class FeedActivity : Activity() {
             }
             FeedAdapter.A_STRIP_SORT -> {
                 val h = activeHolder() ?: return
-                stripSort = (stripSort + 1) % 3
+                stripSort = (stripSort + 1) % 4
                 updateSortText(h)
-                val cur = h.relatedAdapter.items.toList()
                 val curB = items.getOrNull(currentPos)?.bvid ?: ""
-                if (cur.isNotEmpty() && stripCycle != 0) {
-                    setStrip(h, curB, cur, isUp = stripCycle == 2)
+                val raw = stripRaw
+                when {
+                    stripCycle == 0 -> showSeasonStrip(h, curB)
+                    raw.isNotEmpty() -> setStrip(h, curB, raw, isUp = stripCycle == 2)
+                    else -> loadStrip(h, items.getOrNull(currentPos) ?: return)
                 }
-                showHint("横条排序：" + when (stripSort) { 0 -> "默认排序"; 1 -> "最新发布"; else -> "最多播放" })
+                showHint("横条排序：" + when (stripSort) { 0 -> "默认排序"; 1 -> "最新发布"; 2 -> "最多播放"; else -> "倒序" })
                 return
             }
             FeedAdapter.A_COIN -> {
@@ -2813,14 +2819,22 @@ class FeedActivity : Activity() {
 
     /** 从标题按钮按下方向键：展开并把焦点放进封面列表 */
     private fun enterStripList(h: FeedAdapter.VH) {
-        if (!stripVisible(h)) return
+        if (!stripVisible(h) || h.relatedAdapter.itemCount <= 0) return
         stripHeld = false
         stripExpanded = true
         applyStripState(h)
-        h.rvRelated.post {
-            val vh = h.rvRelated.findViewHolderForAdapterPosition(0)
-            if (vh != null) vh.itemView.requestFocus() else h.rvRelated.requestFocus()
+        h.rvRelated.post { focusStripItem(h, 8) }
+    }
+
+    /** 等列表布局出来再把焦点放到第一个封面（列表还在加载时不要聚焦 RecyclerView 自身，会崩） */
+    private fun focusStripItem(h: FeedAdapter.VH, tries: Int) {
+        if (!stripExpanded || !stripVisible(h)) return
+        val vh = h.rvRelated.findViewHolderForAdapterPosition(0)
+        if (vh != null) {
+            vh.itemView.requestFocus()
+            return
         }
+        if (tries > 0) h.rvRelated.postDelayed({ focusStripItem(h, tries - 1) }, 40)
     }
 
     private fun resetStripState(h: FeedAdapter.VH) {

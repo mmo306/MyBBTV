@@ -22,9 +22,16 @@ class FocusRetainer(private val rv: RecyclerView) {
 
     private val globalFocus = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
         if (newFocus == null) return@OnGlobalFocusChangeListener
-        if (!isInside(rv, newFocus)) return@OnGlobalFocusChangeListener
-        lastChild = newFocus
-        val p = rv.getChildAdapterPosition(newFocus)
+        // 只认 RecyclerView 的直接条目子 View（焦点落在 rv 自身或更深层子 View 时不能当条目查位置，否则会 ClassCastException）
+        var item: View? = newFocus
+        while (item != null && item.parent !== rv) item = item.parent as? View
+        if (item == null) return@OnGlobalFocusChangeListener
+        lastChild = item
+        val p = try {
+            rv.getChildAdapterPosition(item)
+        } catch (_: Exception) {
+            -1
+        }
         if (p >= 0) {
             lastPos = p
             pending?.let { handler.removeCallbacks(it); pending = null }
