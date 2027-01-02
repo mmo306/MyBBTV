@@ -11,8 +11,9 @@
 <p>使用 Kotlin + Media3 开发的 BiliBili 第三方 Android TV 客户端</p>
 <p>官网 / 介绍页：<a href="https://mmo306.github.io/MyBBTV/">mmo306.github.io/MyBBTV</a></p>
 
-<img src="assets/screenshots/promo_main.png" width="96%" alt="home" />
-<img src="assets/screenshots/promo_features.png" width="96%" alt="features" />
+<img src="assets/screenshots/promo_flow.jpg" width="96%" alt="全屏视频流 · 沉浸式大屏体验" />
+<img src="assets/screenshots/promo_search.jpg" width="96%" alt="聚合搜索 · 完整互动体验" />
+<img src="assets/screenshots/promo_remote.jpg" width="96%" alt="遥控器自定义 · 账号同步" />
 
 </div>
 
