@@ -1387,15 +1387,57 @@ object Api {
         return true
     }
 
+    /** App 接口 POST（appkey 签名 + Cookie 登录态，PiliPlus 同款；不需要 access_key） */
+    private suspend fun postSignedApp(host: String, path: String, params: Map<String, String>): JsonObject = withContext(Dispatchers.IO) {
+        val p = sortedMapOf<String, String>()
+        p.putAll(params)
+        p["appkey"] = "dfca71928277209b"
+        p["ts"] = (System.currentTimeMillis() / 1000).toString()
+        val query = p.entries.joinToString("&") { (k, v) -> enc(k) + "=" + enc(v) }
+        val sign = md5Hex(query + "b5475a8825547a4fc26c7d518eaaa02e")
+        val fb = okhttp3.FormBody.Builder()
+        for ((k, v) in p) fb.add(k, v)
+        fb.add("sign", sign)
+        val req = Request.Builder().url("$host$path").post(fb.build())
+            .header("User-Agent", APP_UA)
+            .header("Referer", "https://www.bilibili.com/")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val text = resp.body?.string() ?: ""
+            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+            try {
+                JsonParser.parseString(text).asJsonObject
+            } catch (e: Exception) {
+                throw IOException("接口返回异常")
+            }
+        }
+    }
+
     suspend fun coin(aid: Long, multiply: Int = 1, bvid: String = ""): Boolean {
         val m = multiply.coerceIn(1, 2).toString()
+        var lastMsg = ""
+        // 1) App 接口优先（Web 接口投币会被风控判「非法访问」-401）
+        try {
+            val r = postSignedApp(
+                "https://app.bilibili.com", "/x/v2/view/coin/add",
+                mapOf("aid" to aid.toString(), "multiply" to m, "select_like" to "0")
+            )
+            com.mmo306.mybbtv.AppLog.d("Api.coin", "app aid=$aid bvid=$bvid m=$m code=" + r.int("code") + " msg=" + r.str("message"))
+            if (r.int("code") == 0) return true
+            lastMsg = r.str("message")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lastMsg = e.message ?: ""
+        }
+        // 2) Web 兜底
         val params = linkedMapOf(
             "aid" to aid.toString(), "multiply" to m, "select_like" to "0", "csrf" to csrf()
         )
         if (bvid.isNotEmpty()) params["bvid"] = bvid
-        val r = postForm("https://api.bilibili.com", "/x/web-interface/coin/add", params)
-        com.mmo306.mybbtv.AppLog.d("Api.coin", "web aid=$aid bvid=$bvid m=$m code=" + r.int("code") + " msg=" + r.str("message"))
-        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "投币失败" })
+        val r2 = postForm("https://api.bilibili.com", "/x/web-interface/coin/add", params)
+        com.mmo306.mybbtv.AppLog.d("Api.coin", "web aid=$aid bvid=$bvid m=$m code=" + r2.int("code") + " msg=" + r2.str("message"))
+        if (r2.int("code") != 0) throw IOException(r2.str("message").ifEmpty { lastMsg.ifEmpty { "投币失败" } })
         return true
     }
 

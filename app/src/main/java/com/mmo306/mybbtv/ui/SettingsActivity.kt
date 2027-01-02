@@ -163,7 +163,7 @@ class SettingsActivity : Activity() {
         addRow("音视频设置", "硬解、免登录 1080P、CDN、画质、解码格式、缓冲、缓存") { renderMedia() }
         addRow("播放器设置", "播放顺序、画面尺寸、进度条常显、观看人数") { renderPlayer() }
         addRow("弹幕设置", "显示区域占比（默认 20%）、字号、原版颜色、不透明度、屏蔽词、开关") { renderDanmaku() }
-        addRow("遥控器自定义按键", "数字键 1~0 可绑定打开：历史/收藏、账号、设置、搜索、搜索清空；退格固定为菜单键") { renderRemoteKeys() }
+        addRow("遥控器自定义按键", "数字键 1~0 可绑定：界面（历史/收藏、账号、设置、搜索、搜索清空）与操作（弹幕、字幕、关注、点赞、踩、收藏）；退格固定为菜单键") { renderRemoteKeys() }
         addRow("外观设置", "界面缩放") { renderAppearance() }
         addRow("其它设置", "HTTP/2、重试、代理、空降助手、关于与致谢、退出登录") { renderOther() }
         addRow(
@@ -313,8 +313,14 @@ class SettingsActivity : Activity() {
         tvTitle.text = "遥控器自定义按键"
         clear()
         addRow("退格键", "固定绑定：菜单键（MENU），不支持自定义") {}
-        val labels = arrayOf("未绑定", "历史 / 收藏", "账号", "设置", "搜索", "搜索（清空按钮）")
-        val values = arrayOf("none", "history", "account", "settings", "search", "search_clear")
+        val labels = arrayOf(
+            "未绑定", "历史 / 收藏", "账号", "设置", "搜索", "搜索（清空按钮）",
+            "弹幕 开/关", "字幕 开/关", "关注 / 追更", "点赞", "踩", "收藏"
+        )
+        val values = arrayOf(
+            "none", "history", "account", "settings", "search", "search_clear",
+            "toggle_danmaku", "toggle_subtitle", "follow", "like", "dislike", "fav"
+        )
         val digits = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)
         for (d in digits) {
             val curIdx = values.indexOf(Prefs.remoteKey(d)).coerceAtLeast(0)

@@ -3101,6 +3101,12 @@ class FeedActivity : Activity() {
             "search_clear" -> startActivity(
                 Intent(this, SearchActivity::class.java).putExtra(SearchActivity.EXTRA_ACTION, "clear")
             )
+            "toggle_danmaku" -> handleAction(FeedAdapter.A_DANMAKU, currentPos)
+            "toggle_subtitle" -> handleAction(FeedAdapter.A_SUBTITLE, currentPos)
+            "follow" -> handleAction(FeedAdapter.A_FOLLOW, currentPos)
+            "like" -> handleAction(FeedAdapter.A_LIKE, currentPos)
+            "dislike" -> handleAction(FeedAdapter.A_DISLIKE, currentPos)
+            "fav" -> handleAction(FeedAdapter.A_FAV, currentPos)
         }
     }
 
