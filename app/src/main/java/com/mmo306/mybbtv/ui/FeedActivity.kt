@@ -1250,11 +1250,10 @@ class FeedActivity : Activity() {
         }
         updateStripTag(holder)
         holder.relatedAdapter.setAll(list, bvid)
-        holder.rvRelated.visibility = View.VISIBLE
         holder.upHeader.visibility = View.VISIBLE
+        applyStripState(holder)
         val idx = list.indexOfFirst { it.bvid == bvid }
         holder.tvUpTitle.text = seasonTitle + " (" + (if (idx >= 0) idx + 1 else 1) + "/" + list.size + ")"
-        holder.stripBox.post { updateStripExpand() }
     }
 
     private fun onPageReady(holder: FeedAdapter.VH, item: VideoItem) {
@@ -1749,15 +1748,14 @@ class FeedActivity : Activity() {
         }
         if (holder.relatedAdapter.matches(list, bvid)) {
             // 内容没变就不重设列表，避免每次显示都重新加载/闪一下
-            holder.rvRelated.visibility = View.VISIBLE
             holder.upHeader.visibility = View.VISIBLE
+            applyStripState(holder)
             updateStripTag(holder)
-            holder.stripBox.post { updateStripExpand() }
             return
         }
         holder.relatedAdapter.setAll(list, bvid)
-        holder.rvRelated.visibility = View.VISIBLE
         holder.upHeader.visibility = View.VISIBLE
+        applyStripState(holder)
         updateStripTag(holder)
         if (isUp) {
             val idx = holder.relatedAdapter.currentIndex()
@@ -2346,6 +2344,10 @@ class FeedActivity : Activity() {
         if (h != null) {
             h.overlay.visibility = View.GONE
             if (isControlFocused()) currentFocus?.clearFocus()
+            stripExpanded = false
+            stripHeld = false
+            h.rvRelated.visibility = View.GONE
+            h.stripBox.translationY = 0f
         }
         overlayVisible = false
         stripHeld = false
@@ -2718,52 +2720,48 @@ class FeedActivity : Activity() {
         }
     }
 
-    private fun stripVisible(h: FeedAdapter.VH): Boolean = h.stripBox.visibility == View.VISIBLE && h.rvRelated.visibility == View.VISIBLE
-
-    /** 收起时露出的高度：显示完整的标题栏（投稿 / Ta的作品）；没有标题栏时露封面顶部约 1/5 */
-    private fun stripPeekHeight(h: FeedAdapter.VH): Int {
-        val header = h.upHeader
-        if (header.visibility == View.VISIBLE && header.height > 0) return header.bottom + dp(2)
-        return dp(28)
-    }
+    private fun stripVisible(h: FeedAdapter.VH): Boolean = h.upHeader.visibility == View.VISIBLE
 
     private fun updateStripExpand() {
         val h = activeHolder() ?: return
         if (!overlayVisible) return
         val f: View? = currentFocus ?: rv.findFocus()
-        // 只有焦点真正在视频封面列表里才展开；聚焦到标题栏不算，保持收起（露出标题）
+        // 只有焦点真正在视频封面列表里才展开；聚焦到标题栏不算，保持收起（只露标题）
         val inStrip = f != null && isInside(h.rvRelated, f)
         val want = inStrip || stripHeld
-        val box = h.stripBox
-        if (box.height <= 0) {
-            if (want != stripExpanded) {
-                stripExpanded = want
-                box.post { if (overlayVisible) { stripExpanded = !want; updateStripExpand() } }
-            }
-            return
-        }
-        val peek = stripPeekHeight(h)
-        val target = if (want) 0f else (box.height - peek).coerceAtLeast(0).toFloat()
-        if (want != stripExpanded) {
-            stripExpanded = want
-            box.animate().translationY(target).setDuration(180).start()
-        } else if (!want) {
-            // 收起时标题栏高度可能变了（刚设置完横条），重新对齐露出的高度
-            if (kotlin.math.abs(box.translationY - target) > 1f && box.animation == null) {
-                box.translationY = target
+        if (!stripVisible(h)) return
+        if (want == stripExpanded) return
+        stripExpanded = want
+        applyStripState(h)
+    }
+
+    /** 收起=只留标题栏（封面列表不占高度，整块贴底）；展开=封面列表显示，整块一起往上顶 */
+    private fun applyStripState(h: FeedAdapter.VH) {
+        h.rvRelated.visibility = if (stripExpanded) View.VISIBLE else View.GONE
+        h.stripBox.translationY = 0f
+        if (stripExpanded) {
+            h.rvRelated.post {
+                if (currentFocus == null || !isInside(h.rvRelated, currentFocus)) {
+                    h.rvRelated.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                }
             }
         }
+    }
+
+    /** 焦点进入/离开横条时由方向键调用，避免焦点掉到不可见控件上 */
+    private fun expandStripAndFocus(h: FeedAdapter.VH, expand: Boolean) {
+        if (!stripVisible(h)) return
+        stripHeld = false
+        stripExpanded = expand
+        applyStripState(h)
+        if (!expand) h.tvUpTag.requestFocus()
     }
 
     private fun resetStripState(h: FeedAdapter.VH) {
         stripExpanded = false
         stripHeld = false
-        h.stripBox.animate().cancel()
-        h.stripBox.post {
-            if (stripExpanded || stripHeld) return@post
-            val peek = stripPeekHeight(h)
-            h.stripBox.translationY = (h.stripBox.height - peek).coerceAtLeast(0).toFloat()
-        }
+        h.stripBox.translationY = 0f
+        h.rvRelated.visibility = View.GONE
         h.rvRelated.setOnTouchListener { _, ev ->
             if (!stripExpanded) {
                 if (ev.action == MotionEvent.ACTION_UP) {
@@ -3098,6 +3096,18 @@ class FeedActivity : Activity() {
                 }
                 if (isControlFocused()) {
                     scheduleHideOverlay()
+                    val hNow = activeHolder()
+                    val fNow = currentFocus
+                    if (hNow != null && fNow != null) {
+                        if (k == KeyEvent.KEYCODE_DPAD_DOWN && fNow.id == R.id.tvUpTag && stripVisible(hNow)) {
+                            expandStripAndFocus(hNow, true)
+                            return true
+                        }
+                        if (k == KeyEvent.KEYCODE_DPAD_UP && isInside(hNow.rvRelated, fNow)) {
+                            expandStripAndFocus(hNow, false)
+                            return true
+                        }
+                    }
                     if (isOkKey(k)) {
                         val f = currentFocus
                         val kind = when (f?.id) {
