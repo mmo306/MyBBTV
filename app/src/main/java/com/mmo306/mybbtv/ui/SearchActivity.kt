@@ -3,6 +3,7 @@ package com.mmo306.mybbtv.ui
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -27,6 +28,10 @@ import kotlinx.coroutines.launch
 
 /** 搜索页（参考云视听小电视）：左侧屏幕键盘 + 中间猜你想搜 + 右侧结果（综合 / 影视 / 视频） */
 class SearchActivity : Activity() {
+
+    companion object {
+        const val EXTRA_ACTION = "action"
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var attachedScale = 100
@@ -150,8 +155,14 @@ class SearchActivity : Activity() {
         updateQueryText()
         tvStatus.text = "输入关键字开始搜索"
 
-        rvKeys.post {
-            rvKeys.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+        if (intent?.getStringExtra(EXTRA_ACTION) == "clear") {
+            clearAll()
+            val b = findViewById<TextView>(R.id.btnClear)
+            b.post { b.requestFocus() }
+        } else {
+            rvKeys.post {
+                rvKeys.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+            }
         }
     }
 
@@ -369,6 +380,15 @@ class SearchActivity : Activity() {
                 tvStatus.text = "番剧加载失败：" + (e.message ?: "网络异常")
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 退格按钮固定绑定菜单键
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            backspace()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

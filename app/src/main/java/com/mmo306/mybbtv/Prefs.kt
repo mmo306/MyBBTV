@@ -247,6 +247,17 @@ object Prefs {
         get() = sp.getBoolean("library_dual", false)
         set(v) = sp.edit().putBoolean("library_dual", v).apply()
 
+    /** 遥控器数字键(0-9)自定义动作：none/history/account/settings/search/search_clear */
+    fun remoteKey(digit: Int): String = sp.getString("remote_key_" + digit, "none") ?: "none"
+    fun setRemoteKey(digit: Int, action: String) {
+        sp.edit().putString("remote_key_" + digit, action).apply()
+    }
+
+    /** 登录账号的硬币数（B 站 nav 接口 money 字段） */
+    var loginCoin: Int
+        get() = sp.getInt("coin", 0)
+        set(v) = sp.edit().putInt("coin", v).apply()
+
     /** 历史/收藏页按分区记忆单双栏：0 历史 1 收藏 2 稍后播放 3 追番 */
     fun libraryDualOf(mode: Int): Boolean = sp.getBoolean("library_dual_" + mode, false)
     fun setLibraryDual(mode: Int, v: Boolean) {

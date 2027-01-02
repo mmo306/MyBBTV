@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import kotlin.math.max
@@ -24,11 +26,15 @@ class DanmakuView @JvmOverloads constructor(
     private val lines = ArrayList<Line>()
     private var source: List<Danmaku> = emptyList()
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val density = resources.displayMetrics.density
     private val durationMs = 9000L
     private var laneCount = 0
+
+    // 平滑时间基准：播放器 position 更新是跳变的，这里用系统时钟插值，避免弹幕一跳一跳/闪烁
+    private var anchorMediaMs = -1L
+    private var anchorRealMs = 0L
+    private var lastRawPos = -1L
 
     /** 弹幕显示区域占视图高度比例，默认 0.2（屏幕五分之一） */
     var areaRatio: Float = 0.2f
@@ -37,8 +43,8 @@ class DanmakuView @JvmOverloads constructor(
             buildLines()
         }
 
-    /** 彩色弹幕开关 */
-    var colorful: Boolean = true
+    /** 原版弹幕颜色开关（关=统一柔和亮白色） */
+    var colorful: Boolean = false
         set(value) {
             field = value
             invalidate()
@@ -65,18 +71,19 @@ class DanmakuView @JvmOverloads constructor(
     private val ticker = object : Runnable {
         override fun run() {
             invalidate()
-            if (playing) postDelayed(this, 33)
+            if (playing) postDelayed(this, 16)
         }
     }
 
     init {
+        try {
+            // 圆润字体（设备不支持时回退默认字体）
+            fillPaint.typeface = Typeface.create("sans-serif-rounded", Typeface.NORMAL)
+        } catch (_: Exception) {
+        }
         val ts = 21f * resources.displayMetrics.scaledDensity
         fillPaint.textSize = ts
         fillPaint.color = Color.WHITE
-        strokePaint.textSize = ts
-        strokePaint.style = Paint.Style.STROKE
-        strokePaint.strokeWidth = 3.5f * density
-        strokePaint.color = 0xCC000000.toInt()
     }
 
     val isEmpty: Boolean get() = lines.isEmpty()
@@ -84,7 +91,6 @@ class DanmakuView @JvmOverloads constructor(
     fun setTextSizeSp(sp: Float) {
         val ts = sp * resources.displayMetrics.scaledDensity
         fillPaint.textSize = ts
-        strokePaint.textSize = ts
         buildLines()
         invalidate()
     }
@@ -145,29 +151,53 @@ class DanmakuView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
+    private fun smoothNow(): Long {
+        val raw = positionProvider()
+        val real = SystemClock.elapsedRealtime()
+        if (!playing) {
+            lastRawPos = raw
+            anchorMediaMs = raw
+            anchorRealMs = real
+            return raw
+        }
+        if (anchorMediaMs < 0 || raw != lastRawPos) {
+            // 播放器上报了新的位置（正常推进/跳转）：重新对齐
+            lastRawPos = raw
+            anchorMediaMs = raw
+            anchorRealMs = real
+            return raw
+        }
+        val est = anchorMediaMs + (real - anchorRealMs)
+        // 偏差超过 400ms（暂停恢复/卡顿）就直接用播放器值
+        if (kotlin.math.abs(est - raw) > 400) {
+            anchorMediaMs = raw
+            anchorRealMs = real
+            return raw
+        }
+        return est
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!danmakuEnabled || lines.isEmpty()) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val now = positionProvider()
+        val now = smoothNow()
         val dur = durationMs.toFloat()
         val ts = fillPaint.textSize
         val lh = ts * 1.45f
         val top = h * 0.03f
         val areaBottom = h * areaRatio
+        val alpha = ((255 * opacity).toInt().coerceIn(30, 255)) shl 24
+        val white = Color.rgb(0xF5, 0xF7, 0xFA)
         for (l in lines) {
             val t = now - l.timeMs
             if (t < 0 || t > durationMs) continue
             val y = top + l.lane * lh + ts
             if (y > areaBottom + ts) continue
             val x = w - t * (w + l.width) / dur
-            // 描边也跟随不透明度设置，否则拉低透明度时黑边仍不透明，看着像没生效
-            strokePaint.alpha = (0xCC * opacity).toInt().coerceIn(24, 0xCC)
-            canvas.drawText(l.text, x, y, strokePaint)
-            val alpha = (255 * opacity).toInt().coerceIn(30, 255) shl 24
-            fillPaint.color = alpha or (if (colorful) (l.color and 0xFFFFFF) else 0xFFFFFF)
+            fillPaint.color = alpha or (if (colorful) (l.color and 0xFFFFFF) else white)
             canvas.drawText(l.text, x, y, fillPaint)
         }
     }

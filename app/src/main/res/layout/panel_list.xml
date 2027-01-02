@@ -83,6 +83,18 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/plAccountCoin"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:drawableStart="@drawable/ic_coin"
+                android:drawablePadding="4dp"
+                android:gravity="center_vertical"
+                android:text="硬币 0"
+                android:textColor="#FFFFD37A"
+                android:textSize="13sp" />
+
             <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"

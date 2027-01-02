@@ -174,6 +174,7 @@ class FeedActivity : Activity() {
     private lateinit var plTabs: RecyclerView
     private lateinit var plStatus: TextView
     private lateinit var plAccountAvatar: ImageView
+    private lateinit var plAccountCoin: TextView
     private lateinit var plAccountName: TextView
     private lateinit var plAccountLevel: TextView
     private lateinit var plAccountVip: TextView
@@ -317,9 +318,12 @@ class FeedActivity : Activity() {
                     val p = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
                     h.seekBar.progress = p
                     h.progressAlways.progress = p
+                    val buf = ((player.bufferedPosition.coerceIn(0, dur) * 1000) / dur).toInt().coerceIn(0, 1000)
+                    h.seekBar.secondaryProgress = buf
                     h.tvTime.text = formatDuration(player.currentPosition / 1000) + " / " + formatDuration(dur / 1000)
                 }
                 h.btnPlayIcon.text = if (player.isPlaying) "❚❚" else "▶"
+                h.danmaku.playing = player.isPlaying
                 updateSubtitle(h)
             }
             saveProgressTick()
@@ -329,6 +333,13 @@ class FeedActivity : Activity() {
         }
     }
 
+    private val showBufferingTask = Runnable {
+        val hh = activeHolder() ?: return@Runnable
+        if (player.playbackState == Player.STATE_BUFFERING) {
+            hh.tvLoadingBox.visibility = View.VISIBLE
+            hh.tvLoading.text = "缓冲中…"
+        }
+    }
     private val hintTask = Runnable { tvHint.visibility = View.GONE }
     private val btnLongRunnable = Runnable {
         btnLongFired = true
@@ -388,6 +399,7 @@ class FeedActivity : Activity() {
                 val h = activeHolder() ?: return
                 when (state) {
                     Player.STATE_READY -> {
+                        handler.removeCallbacks(showBufferingTask)
                         h.tvLoadingBox.visibility = View.GONE
                         h.poster.visibility = View.GONE
                         h.loadingInfo.visibility = View.GONE
@@ -402,8 +414,9 @@ class FeedActivity : Activity() {
                         }
                     }
                     Player.STATE_BUFFERING -> {
-                        h.tvLoadingBox.visibility = View.VISIBLE
-                        h.tvLoading.text = "缓冲中…"
+                        // 延迟一点再显示「缓冲中」，避免瞬时缓冲导致加载中/播放来回闪
+                        handler.removeCallbacks(showBufferingTask)
+                        handler.postDelayed(showBufferingTask, 450)
                     }
                     Player.STATE_ENDED -> handleEnded()
                 }
@@ -628,6 +641,7 @@ class FeedActivity : Activity() {
         plTabs = listPanel.findViewById(R.id.plTabs)
         plStatus = listPanel.findViewById(R.id.plStatus)
         plAccountAvatar = listPanel.findViewById(R.id.plAccountAvatar)
+        plAccountCoin = listPanel.findViewById(R.id.plAccountCoin)
         plAccountName = listPanel.findViewById(R.id.plAccountName)
         plAccountLevel = listPanel.findViewById(R.id.plAccountLevel)
         plAccountVip = listPanel.findViewById(R.id.plAccountVip)
@@ -732,7 +746,7 @@ class FeedActivity : Activity() {
                 var max = 0L
                 var viewAt = 0L
                 var pages = 0
-                while (pages < 30) {
+                while (pages < 200) {
                     val res = Api.history(max, viewAt)
                     if (res.items.isEmpty()) break
                     out.addAll(res.items)
@@ -745,7 +759,7 @@ class FeedActivity : Activity() {
             }
             source == "later" -> {
                 val out = ArrayList<VideoItem>()
-                for (p in 1..30) {
+                for (p in 1..100) {
                     val list = Api.laterList(p)
                     if (list.isEmpty()) break
                     out.addAll(list)
@@ -757,7 +771,7 @@ class FeedActivity : Activity() {
                 val fid = source.removePrefix("fav_").toLongOrNull() ?: 0L
                 val out = ArrayList<VideoItem>()
                 if (fid > 0L) {
-                    for (p in 1..40) {
+                    for (p in 1..100) {
                         val list = Api.favList(fid, p)
                         if (list.isEmpty()) break
                         out.addAll(list)
@@ -1123,6 +1137,8 @@ class FeedActivity : Activity() {
         handler.removeCallbacks(hideOverlayTask)
         attachedPos = pos
         currentPos = pos
+        val cfNow = currentFocus
+        if (cfNow == null || !isDescendant(plList, cfNow)) lastListPos = pos
         applyViewConfig(holder)
         holder.danmaku.positionProvider = { player.currentPosition }
         stripHeld = false
@@ -1225,6 +1241,8 @@ class FeedActivity : Activity() {
                 plAccountVip.setTextColor(Color.parseColor("#FF6B6560"))
             }
             plAccountName.text = if (logged && Api.loginName().isNotBlank()) Api.loginName() else "账号"
+            plAccountCoin.visibility = if (logged) View.VISIBLE else View.GONE
+            plAccountCoin.text = "硬币 " + Api.loginCoins()
         } catch (_: Exception) {
         }
     }
@@ -2470,7 +2488,8 @@ class FeedActivity : Activity() {
         } else {
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
             player.play()
-            scheduleHideOverlay()
+            // 点继续播放后控件立即收起，不等 5 秒自动隐藏计时
+            if (overlayVisible) hideOverlay() else scheduleHideOverlay()
             showHint("继续播放")
         }
     }
@@ -3016,33 +3035,66 @@ class FeedActivity : Activity() {
     }
 
     private fun showMenu() {
-        val logged = Api.isLogin()
         val opts = arrayOf(
-            if (logged) "退出登录（${Api.loginName()}）" else "扫码登录 B站 账号",
+            "刷新列表",
             "搜索视频",
             "编辑首页分区栏",
-            "设置",
-            "刷新列表",
-            "退出应用"
+            "设置"
         )
         AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle("更多")
             .setItems(opts) { _, which ->
                 when (which) {
-                    0 -> if (logged) {
-                        Api.logout()
-                        showHint("已退出登录")
-                    } else {
-                        startActivity(Intent(this, LoginActivity::class.java))
-                    }
+                    0 -> refreshFeed()
                     1 -> startActivity(Intent(this, SearchActivity::class.java))
                     2 -> showTabEditor()
                     3 -> startActivity(Intent(this, SettingsActivity::class.java))
-                    4 -> refreshFeed()
-                    5 -> finish()
                 }
             }
             .show()
+    }
+
+    /** 退出确认弹窗：按钮在右下角，默认焦点在「确定」 */
+    private fun confirmExit() {
+        val dlg = AlertDialog.Builder(this, R.style.AppDialog)
+            .setTitle("退出")
+            .setMessage("你确定要退出BBTV吗？")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("确定") { _, _ -> finish() }
+            .create()
+        dlg.setOnShowListener {
+            try {
+                dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
+        dlg.show()
+    }
+
+    private fun digitOfKey(k: Int): Int = when (k) {
+        KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> 0
+        KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> 1
+        KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> 2
+        KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_NUMPAD_3 -> 3
+        KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_NUMPAD_4 -> 4
+        KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_NUMPAD_5 -> 5
+        KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_NUMPAD_6 -> 6
+        KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_NUMPAD_7 -> 7
+        KeyEvent.KEYCODE_8, KeyEvent.KEYCODE_NUMPAD_8 -> 8
+        KeyEvent.KEYCODE_9, KeyEvent.KEYCODE_NUMPAD_9 -> 9
+        else -> -1
+    }
+
+    private fun runRemoteAction(action: String) {
+        when (action) {
+            "history" -> startActivity(Intent(this, LibraryActivity::class.java))
+            "account" -> startActivity(Intent(this, MineActivity::class.java))
+            "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
+            "search" -> startActivity(Intent(this, SearchActivity::class.java))
+            "search_clear" -> startActivity(
+                Intent(this, SearchActivity::class.java).putExtra(SearchActivity.EXTRA_ACTION, "clear")
+            )
+        }
     }
 
     private fun refreshFeed() {
@@ -3122,6 +3174,14 @@ class FeedActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
+            val digit = digitOfKey(k)
+            if (digit >= 0) {
+                val act = Prefs.remoteKey(digit)
+                if (act != "none") {
+                    if (event.repeatCount == 0) runRemoteAction(act)
+                    return true
+                }
+            }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 val dir = if (k == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
                 if (panelVisible || listVisible) {
@@ -3162,7 +3222,7 @@ class FeedActivity : Activity() {
                 val inTabs = f != null && isDescendant(plTabs, f)
                 when (k) {
                     KeyEvent.KEYCODE_BACK -> {
-                        if (inTabs) finish() else focusSelectedTab()
+                        if (inTabs) confirmExit() else focusSelectedTab()
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {

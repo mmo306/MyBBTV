@@ -17,10 +17,10 @@ android {
 
     defaultConfig {
         applicationId = "com.mmo306.mybbtv"
-        minSdk = 23
+        minSdk = 21
         targetSdk = 35
-        versionCode = 37
-        versionName = "2.6.5"
+        versionCode = 38
+        versionName = "2.6.6"
     }
 
     flavorDimensions += "abi"

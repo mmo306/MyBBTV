@@ -116,6 +116,7 @@ object Api {
     fun loginVipType(): Int = prefs.getInt("vip_type", 0)
     fun loginVipStatus(): Int = prefs.getInt("vip_status", 0)
     fun loginVipLabel(): String = prefs.getString("vip_label", "") ?: ""
+    fun loginCoins(): Int = prefs.getInt("coin", 0)
 
     fun logout() {
         CookieStore.clear()
@@ -227,6 +228,7 @@ object Api {
             .putInt("vip_type", if (login) d.int("vipType") else 0)
             .putInt("vip_status", if (login) d.int("vipStatus") else 0)
             .putString("vip_label", if (login) d.obj("vip_label").str("text") else "")
+            .putInt("coin", if (login) d.int("money") else 0)
             .apply()
         return r
     }
@@ -1386,29 +1388,13 @@ object Api {
 
     suspend fun coin(aid: Long, multiply: Int = 1, bvid: String = ""): Boolean {
         val m = multiply.coerceIn(1, 2).toString()
-        var lastMsg = ""
-        // App 接口优先（Web 接口易被判「非法访问」）
-        try {
-            val r = postForm(
-                "https://app.bilibili.com", "/x/v2/view/coin/add",
-                mapOf("aid" to aid.toString(), "multiply" to m, "select_like" to "0", "csrf" to csrf())
-            )
-            com.mmo306.mybbtv.AppLog.d("Api.coin", "app aid=$aid bvid=$bvid m=$m code=" + r.int("code") + " msg=" + r.str("message"))
-            if (r.int("code") == 0) return true
-            lastMsg = r.str("message")
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            lastMsg = e.message ?: ""
-        }
-        // Web 兜底
         val params = linkedMapOf(
             "aid" to aid.toString(), "multiply" to m, "select_like" to "0", "csrf" to csrf()
         )
         if (bvid.isNotEmpty()) params["bvid"] = bvid
-        val r2 = postForm("https://api.bilibili.com", "/x/web-interface/coin/add", params)
-        com.mmo306.mybbtv.AppLog.d("Api.coin", "web aid=$aid bvid=$bvid m=$m code=" + r2.int("code") + " msg=" + r2.str("message"))
-        if (r2.int("code") != 0) throw IOException(r2.str("message").ifEmpty { lastMsg.ifEmpty { "投币失败" } })
+        val r = postForm("https://api.bilibili.com", "/x/web-interface/coin/add", params)
+        com.mmo306.mybbtv.AppLog.d("Api.coin", "web aid=$aid bvid=$bvid m=$m code=" + r.int("code") + " msg=" + r.str("message"))
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "投币失败" })
         return true
     }
 

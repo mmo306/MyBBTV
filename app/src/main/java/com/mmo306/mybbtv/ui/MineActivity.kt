@@ -34,6 +34,7 @@ class MineActivity : Activity() {
     private lateinit var tvInfo: TextView
     private lateinit var tvLevel: TextView
     private lateinit var tvVip: TextView
+    private lateinit var tvCoin: TextView
     private lateinit var btnAccount: TextView
     private lateinit var rvFuncs: RecyclerView
     private lateinit var funcAdapter: FuncAdapter
@@ -56,6 +57,7 @@ class MineActivity : Activity() {
         tvInfo = findViewById(R.id.tvInfo)
         tvLevel = findViewById(R.id.tvLevel)
         tvVip = findViewById(R.id.tvVip)
+        tvCoin = findViewById(R.id.tvCoin)
         btnAccount = findViewById(R.id.btnAccount)
         rvFuncs = findViewById(R.id.rvFuncs)
 
@@ -107,12 +109,15 @@ class MineActivity : Activity() {
                     transformations(coil.transform.RoundedCornersTransformation(38f * resources.displayMetrics.density))
                 }
             }
+            tvCoin.visibility = View.VISIBLE
+            tvCoin.text = "硬币 " + Api.loginCoins()
             btnAccount.text = "退出登录"
         } else {
             tvName.text = "未登录"
             tvLevel.text = ""
             tvVip.text = "大会员"
             tvVip.setTextColor(android.graphics.Color.parseColor("#FF6B6560"))
+            tvCoin.visibility = View.GONE
             tvInfo.text = "扫码登录后可同步历史、收藏与互动"
             avatar.setImageDrawable(null)
             btnAccount.text = "扫码登录"

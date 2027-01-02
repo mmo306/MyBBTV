@@ -292,14 +292,14 @@ class LibraryActivity : Activity() {
         val fresh = ArrayList<VideoItem>()
         var page = 1
         var guard = 0
-        while (guard < 60) {
+        while (guard < 300) {
             val list = fetch(page)
             if (list.isEmpty()) break
             fresh.addAll(list)
             guard++
             // 增量：整页都已在缓存里，说明后面都是旧数据，停止继续拉取
             if (cached.isNotEmpty() && list.all { cacheSet.contains(it.bvid) }) break
-            if (list.size < pageSize) break
+            // 不再用「本页不足 pageSize 就停」：收藏夹/稍后等接口会过滤失效稿件，可能少返回但后面还有
             page++
         }
         if (cached.isEmpty()) {
@@ -310,9 +310,10 @@ class LibraryActivity : Activity() {
                 items.addAll(0, freshNew)
                 listAdapter.notifyItemRangeInserted(0, freshNew.size)
                 lastListPos += freshNew.size
+                listRetainer.offset(freshNew.size)
             }
         }
-        val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(1500)
+        val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(5000)
         com.mmo306.mybbtv.LocalCache.save(cacheName, merged)
         tvStatus.text = if (items.isEmpty()) emptyText else statusText(items.size)
     }
@@ -331,7 +332,7 @@ class LibraryActivity : Activity() {
         var viewAt = 0L
         var pages = 0
         val fresh = ArrayList<VideoItem>()
-        while (pages < 60) {
+        while (pages < 300) {
             val res = Api.history(max, viewAt)
             if (res.items.isEmpty()) break
             fresh.addAll(res.items)
@@ -349,9 +350,10 @@ class LibraryActivity : Activity() {
                 items.addAll(0, freshNew)
                 listAdapter.notifyItemRangeInserted(0, freshNew.size)
                 lastListPos += freshNew.size
+                listRetainer.offset(freshNew.size)
             }
         }
-        val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(1500)
+        val merged = (fresh + cached.filter { c -> fresh.none { it.bvid == c.bvid } }).take(5000)
         com.mmo306.mybbtv.LocalCache.save("history", merged)
         tvStatus.text = if (items.isEmpty()) "还没有观看记录" else "共 " + items.size + " 条历史"
     }

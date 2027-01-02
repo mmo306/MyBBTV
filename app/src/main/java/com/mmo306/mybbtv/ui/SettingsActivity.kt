@@ -162,7 +162,8 @@ class SettingsActivity : Activity() {
         addRow("推荐流设置", "首页推荐来源（App 端 / Web 端 / 桌面端）、每次加载条数") { renderFeed() }
         addRow("音视频设置", "硬解、免登录 1080P、CDN、画质、解码格式、缓冲、缓存") { renderMedia() }
         addRow("播放器设置", "播放顺序、画面尺寸、进度条常显、观看人数") { renderPlayer() }
-        addRow("弹幕设置", "显示区域占比（默认 20%）、字号、彩色、不透明度、屏蔽词、开关") { renderDanmaku() }
+        addRow("弹幕设置", "显示区域占比（默认 20%）、字号、原版颜色、不透明度、屏蔽词、开关") { renderDanmaku() }
+        addRow("遥控器自定义按键", "数字键 1~0 可绑定打开：历史/收藏、账号、设置、搜索、搜索清空；退格固定为菜单键") { renderRemoteKeys() }
         addRow("外观设置", "界面缩放") { renderAppearance() }
         addRow("其它设置", "HTTP/2、重试、代理、空降助手、关于与致谢、退出登录") { renderOther() }
         addRow(
@@ -305,6 +306,27 @@ class SettingsActivity : Activity() {
         }
     }
 
+    // ---------------- 遥控器自定义按键 ----------------
+
+    private fun renderRemoteKeys() {
+        page = 7
+        tvTitle.text = "遥控器自定义按键"
+        clear()
+        addRow("退格键", "固定绑定：菜单键（MENU），不支持自定义") {}
+        val labels = arrayOf("未绑定", "历史 / 收藏", "账号", "设置", "搜索", "搜索（清空按钮）")
+        val values = arrayOf("none", "history", "account", "settings", "search", "search_clear")
+        val digits = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)
+        for (d in digits) {
+            val curIdx = values.indexOf(Prefs.remoteKey(d)).coerceAtLeast(0)
+            addRow("数字键 $d", "当前：" + labels[curIdx]) {
+                choice("数字键 $d", labels, curIdx) { which ->
+                    Prefs.setRemoteKey(d, values[which])
+                    renderRemoteKeys()
+                }
+            }
+        }
+    }
+
     // ---------------- 弹幕 ----------------
 
     private fun renderDanmaku() {
@@ -329,7 +351,7 @@ class SettingsActivity : Activity() {
                 renderDanmaku()
             }
         }
-        addRow("彩色弹幕", "当前：" + onOff(Prefs.danmakuColor)) {
+        addRow("原版弹幕颜色", "当前：" + onOff(Prefs.danmakuColor) + "（开=按 B 站原色，关=统一柔和亮白色）") {
             Prefs.danmakuColor = !Prefs.danmakuColor
             renderDanmaku()
         }

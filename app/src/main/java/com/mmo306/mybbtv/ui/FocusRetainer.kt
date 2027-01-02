@@ -8,9 +8,8 @@ import androidx.recyclerview.widget.RecyclerView
 
 /**
  * 列表快速连续按键时，焦点项可能在滚动/复用中被回收或移出窗口，
- * 系统于是把焦点回退给窗口里的第一个可聚焦控件（首页列表第一个视频、
- * 历史页标签栏、搜索页清空按钮等）。
- * 这里记住最后获得焦点的列表项位置，焦点被意外清掉时把它拉回来。
+ * 系统于是把焦点回退给窗口里的第一个可聚焦控件（或列表第一个条目）。
+ * 这里记住最后获得焦点的列表项位置，焦点被意外清掉/跑偏时把它拉回来。
  */
 class FocusRetainer(private val rv: RecyclerView) {
 
@@ -20,12 +19,24 @@ class FocusRetainer(private val rv: RecyclerView) {
     private var suppressed = false
     private var pending: Runnable? = null
 
-    private val globalFocus = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
-        if (newFocus == null) return@OnGlobalFocusChangeListener
-        // 只认 RecyclerView 的直接条目子 View（焦点落在 rv 自身或更深层子 View 时不能当条目查位置，否则会 ClassCastException）
-        var item: View? = newFocus
+    private fun itemOf(v: View?): View? {
+        var item: View? = v
         while (item != null && item.parent !== rv) item = item.parent as? View
-        if (item == null) return@OnGlobalFocusChangeListener
+        return item
+    }
+
+    private fun focusedItemPos(): Int {
+        val item = itemOf(rv.findFocus()) ?: return -1
+        return try {
+            rv.getChildAdapterPosition(item)
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private val globalFocus = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
+        // 只认 RecyclerView 的直接条目子 View（焦点落在 rv 自身或更深层子 View 时不能当条目查位置）
+        val item = itemOf(newFocus) ?: return@OnGlobalFocusChangeListener
         lastChild = item
         val p = try {
             rv.getChildAdapterPosition(item)
@@ -44,8 +55,7 @@ class FocusRetainer(private val rv: RecyclerView) {
             if (view !== lastChild) return
             lastChild = null
             if (suppressed) return
-            // 等这一帧布局/回收结束，再看焦点是否真的掉出了列表
-            scheduleRestore(24)
+            scheduleRestore(90)
         }
     }
 
@@ -68,6 +78,11 @@ class FocusRetainer(private val rv: RecyclerView) {
         }
     }
 
+    /** 列表头部插入/删除条目后同步记住的位置 */
+    fun offset(delta: Int) {
+        lastPos = (lastPos + delta).coerceAtLeast(0)
+    }
+
     /** 数据整体换掉/切换页签时调用：不把旧焦点拉回来 */
     fun reset(pos: Int = 0, holdMs: Long = 180) {
         pending?.let { handler.removeCallbacks(it); pending = null }
@@ -84,7 +99,7 @@ class FocusRetainer(private val rv: RecyclerView) {
     }
 
     /** 主动把焦点放回指定条目（数据刷新后保留焦点用） */
-    fun refocus(pos: Int, delay: Long = 24) {
+    fun refocus(pos: Int, delay: Long = 50) {
         lastPos = pos
         suppressed = false
         pending?.let { handler.removeCallbacks(it) }
@@ -107,7 +122,6 @@ class FocusRetainer(private val rv: RecyclerView) {
             pending = null
             if (suppressed) return@Runnable
             if (!rv.isAttachedToWindow || rv.windowVisibility != View.VISIBLE || !rv.isShown) return@Runnable
-            if (rv.hasFocus()) return@Runnable
             val n = rv.adapter?.itemCount ?: 0
             if (n <= 0) return@Runnable
             tryFocus(lastPos.coerceIn(0, n - 1), 8)
@@ -119,10 +133,11 @@ class FocusRetainer(private val rv: RecyclerView) {
     private fun tryFocus(pos: Int, tries: Int) {
         if (suppressed) return
         if (!rv.isShown) return
-        if (rv.hasFocus()) return
         val n = rv.adapter?.itemCount ?: 0
         if (n <= 0) return
         val p = pos.coerceIn(0, n - 1)
+        // 只看当前焦点是不是就在目标条目上（rv.hasFocus() 可能在错误条目上时也为 true）
+        if (focusedItemPos() == p) return
         val vh = rv.findViewHolderForAdapterPosition(p)
         if (vh != null) {
             vh.itemView.requestFocus()
@@ -130,7 +145,7 @@ class FocusRetainer(private val rv: RecyclerView) {
         }
         // 条目已被滚出屏幕：滚回去再试（只滚一次，避免反复跳动）
         if (tries == 8) rv.scrollToPosition(p)
-        if (tries > 0) handler.postDelayed({ tryFocus(p, tries - 1) }, 24)
+        if (tries > 0) handler.postDelayed({ tryFocus(p, tries - 1) }, 40)
     }
 }
 
