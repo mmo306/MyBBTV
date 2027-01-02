@@ -138,10 +138,17 @@ class SettingsActivity : Activity() {
             val idx = if (pendingFocusIndex in 0 until container.childCount) pendingFocusIndex else 0
             pendingFocusIndex = -1
             if (idx in 0 until container.childCount) {
-                val v = container.getChildAt(idx)
-                if (v is FrameLayout && v.childCount > 0) v.getChildAt(0).requestFocus() else v.requestFocus()
+                findFocusable(container.getChildAt(idx))?.requestFocus()
             }
         }
+    }
+
+    private fun findFocusable(v: View): View? {
+        if (v.isFocusable) return v
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) findFocusable(v.getChildAt(i))?.let { return it }
+        }
+        return null
     }
 
     private fun onOff(b: Boolean) = if (b) "开" else "关"
@@ -183,7 +190,7 @@ class SettingsActivity : Activity() {
         addRow("音视频设置", "硬解、免登录 1080P、CDN、画质、解码格式、缓冲、缓存") { renderMedia() }
         addRow("播放器设置", "播放顺序、画面尺寸、进度条常显、观看人数") { renderPlayer() }
         addRow("弹幕设置", "显示区域占比（默认 20%）、字号、原版颜色、不透明度、屏蔽词、开关") { renderDanmaku() }
-        addRow("遥控器自定义按键", "数字键 1~0 可绑定：界面（历史/收藏、账号、设置、搜索、搜索清空）与操作（弹幕、字幕、关注、点赞、踩、收藏）；退格固定为菜单键") { renderRemoteKeys() }
+        addRow("遥控器相关", "自定义按键（按功能绑定按键）、长按倍速；退格固定为菜单键；不允许绑定上下左右/OK/菜单/返回/音量/关机等系统键") { renderRemoteKeys() }
         addRow("外观设置", "界面缩放") { renderAppearance() }
         addRow("其它设置", "HTTP/2、重试、代理、空降助手、关于与致谢、退出登录") { renderOther() }
         addRow(
@@ -326,13 +333,125 @@ class SettingsActivity : Activity() {
         }
     }
 
-    // ---------------- 遥控器自定义按键 ----------------
+    // ---------------- 遥控器相关 ----------------
+
+    private fun isBaseKey(k: Int): Boolean = when (k) {
+        android.view.KeyEvent.KEYCODE_DPAD_UP,
+        android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+        android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+        android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+        android.view.KeyEvent.KEYCODE_ENTER,
+        android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+        android.view.KeyEvent.KEYCODE_MENU,
+        android.view.KeyEvent.KEYCODE_BACK,
+        android.view.KeyEvent.KEYCODE_VOLUME_UP,
+        android.view.KeyEvent.KEYCODE_VOLUME_DOWN,
+        android.view.KeyEvent.KEYCODE_VOLUME_MUTE,
+        android.view.KeyEvent.KEYCODE_MUTE,
+        android.view.KeyEvent.KEYCODE_POWER,
+        android.view.KeyEvent.KEYCODE_HOME,
+        android.view.KeyEvent.KEYCODE_SLEEP,
+        android.view.KeyEvent.KEYCODE_WAKEUP,
+        android.view.KeyEvent.KEYCODE_ESCAPE,
+        android.view.KeyEvent.KEYCODE_TAB,
+        android.view.KeyEvent.KEYCODE_SPACE -> true
+        else -> false
+    }
+
+    private fun keyLabel(kc: Int): String {
+        if (kc in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9) {
+            return "数字键 " + (kc - android.view.KeyEvent.KEYCODE_0)
+        }
+        return android.view.KeyEvent.keyCodeToString(kc).removePrefix("KEYCODE_")
+    }
+
+    private fun digitOf(kc: Int): Int =
+        if (kc in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9) kc - android.view.KeyEvent.KEYCODE_0 else -1
+
+    private fun speedText(v: Float): String = if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()
+
+    private fun makeActionCell(label: String, boundLabel: String, badge: String?, onClick: () -> Unit): View {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setBackgroundResource(R.drawable.bg_list_item)
+        box.isFocusable = true
+        box.isFocusableInTouchMode = true
+        box.setPadding(dp(14), dp(12), dp(14), dp(12))
+
+        val t = TextView(this)
+        t.text = label
+        t.setTextColor(Color.parseColor("#FFF2EDE8"))
+        t.textSize = 16f
+        t.setTypeface(null, Typeface.BOLD)
+        box.addView(t)
+
+        val s = TextView(this)
+        s.text = boundLabel
+        s.setTextColor(Color.parseColor("#FFA9A29B"))
+        s.textSize = 12f
+        s.setPadding(0, dp(4), 0, 0)
+        box.addView(s)
+
+        box.setOnClickListener { onClick() }
+        box.setOnFocusChangeListener { v, focused ->
+            val sc = if (focused) 1.02f else 1f
+            v.animate().scaleX(sc).scaleY(sc).setDuration(110).start()
+        }
+        if (badge == null) return box
+        val wrap = FrameLayout(this)
+        wrap.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val bt = TextView(this)
+        bt.text = badge
+        bt.setTextColor(Color.parseColor("#FFFB7299"))
+        bt.textSize = 18f
+        bt.setTypeface(null, Typeface.BOLD)
+        val blp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        blp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
+        blp.setMargins(0, 0, dp(12), dp(6))
+        wrap.addView(bt, blp)
+        return wrap
+    }
+
+    private fun captureKey(title: String, onKey: (Int) -> Unit) {
+        val dlg = AlertDialog.Builder(this, R.style.AppDialog)
+            .setTitle(title)
+            .setMessage("请按遥控器上要绑定的按键（按返回键取消）")
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnKeyListener { _, keyCode, event ->
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                if (keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                    dlg.dismiss()
+                    return@setOnKeyListener true
+                }
+                if (isBaseKey(keyCode)) {
+                    Toast.makeText(this, "不支持绑定该按键", Toast.LENGTH_SHORT).show()
+                    return@setOnKeyListener true
+                }
+                onKey(keyCode)
+                dlg.dismiss()
+            }
+            true
+        }
+        dlg.show()
+    }
 
     private fun renderRemoteKeys() {
         page = 7
-        tvTitle.text = "遥控器自定义按键"
+        tvTitle.text = "遥控器相关"
         clear()
+        val speeds = floatArrayOf(1.5f, 2f, 2.5f, 3f, 4f, 5f)
+        addRow("长按倍速", "双击遥控按键后长按（或长按屏幕）触发，松开恢复；当前：" + speedText(Prefs.playBoostSpeed) + "×") {
+            var cur = speeds.indexOfFirst { kotlin.math.abs(it - Prefs.playBoostSpeed) < 0.01f }
+            if (cur < 0) cur = 3
+            choice("长按倍速", speeds.map { speedText(it) + "×" }.toTypedArray(), cur) { w ->
+                Prefs.playBoostSpeed = speeds[w]
+                renderRemoteKeys()
+            }
+        }
         addRow("退格键", "固定绑定：菜单键（MENU），不支持自定义") {}
+        addRow("绑定方法", "点选下面某个功能 → 进入按键监听 → 按遥控器上要绑定的键即可；上下左右 / OK / 菜单 / 返回 / 音量 / 关机等系统键不可绑定") {}
         val actions = listOf(
             "history" to "历史 / 收藏",
             "account" to "账号",
@@ -344,24 +463,44 @@ class SettingsActivity : Activity() {
             "follow" to "关注 / 追更",
             "like" to "点赞",
             "dislike" to "踩",
-            "fav" to "收藏"
+            "fav" to "收藏",
+            "boost" to "长按倍速（双击后长按）"
         )
-        for ((value, label) in actions) {
-            val bound = (0..9).firstOrNull { Prefs.remoteKey(it) == value }
-            val badge = if (bound != null) circled(bound) else null
-            addRow(label, if (bound != null) "已绑定：数字键 $bound" else "未绑定", badge = badge) {
-                val opts = arrayOf("未绑定") + (1..9).map { "数字键 $it" } + "数字键 0"
-                val cur = if (bound == null) 0 else if (bound == 0) 10 else bound
-                choice(label, opts, cur) { which ->
-                    // 同一功能只保留一个数字键；同一数字键只对应一个功能（覆盖即可）
-                    for (d in 0..9) if (Prefs.remoteKey(d) == value) Prefs.setRemoteKey(d, "none")
-                    if (which > 0) {
-                        val d = if (which == 10) 0 else which
-                        Prefs.setRemoteKey(d, value)
+        var i = 0
+        while (i < actions.size) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.clipChildren = false
+            row.clipToPadding = false
+            for (j in 0..1) {
+                val idx = i + j
+                if (idx < actions.size) {
+                    val (value, label) = actions[idx]
+                    val keys = Prefs.keysForAction(value)
+                    val bound = keys.firstOrNull()
+                    val boundText = if (bound != null) "已绑定：" + keyLabel(bound) else "未绑定"
+                    val d = if (bound != null) digitOf(bound) else -1
+                    val badge = if (d >= 0) circled(d) else null
+                    val cell = makeActionCell(label, boundText, badge) {
+                        pendingFocusIndex = container.indexOfChild(row)
+                        captureKey("绑定「$label」") { kc ->
+                            Prefs.setKeyAction(kc, value)
+                            renderRemoteKeys()
+                        }
                     }
-                    renderRemoteKeys()
+                    val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    lp.setMargins(dp(4), 0, dp(4), 0)
+                    row.addView(cell, lp)
+                } else {
+                    val lp = LinearLayout.LayoutParams(0, 1, 1f)
+                    lp.setMargins(dp(4), 0, dp(4), 0)
+                    row.addView(android.view.View(this), lp)
                 }
             }
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(0, 0, 0, dp(10))
+            container.addView(row, lp)
+            i += 2
         }
     }
 

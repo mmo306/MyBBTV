@@ -30,6 +30,8 @@ class FeedAdapter(
         fun onAction(kind: Int, pos: Int)
         fun onSeek(deltaMs: Long)
         fun onSeekTo(progress: Int)
+        fun onSeekStart() {}
+        fun onSeekEnd() {}
         fun onTogglePlay()
     }
 
@@ -141,13 +143,20 @@ class FeedAdapter(
         }
         vh.tvUpTag.nextFocusUpId = R.id.btnAuto
         vh.tvUpTag.nextFocusDownId = R.id.rvRelated
+        // 控件上的播放/暂停按钮：支持触控点击
+        vh.btnPlayIcon.setOnClickListener { listener?.onTogglePlay() }
         vh.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) listener?.onSeekTo(progress)
             }
 
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                listener?.onSeekStart()
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                listener?.onSeekEnd()
+            }
         })
         vh.seekBar.setOnFocusChangeListener { v, focused ->
             // 进度条聚焦只轻微放大（原 2.4 倍会把缓冲条/进度条拉成粗块）

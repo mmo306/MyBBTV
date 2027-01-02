@@ -272,6 +272,36 @@ class FeedActivity : Activity() {
     private var panelPage = 0
     private var okLongFired = false
     private var okDownWhenOverlay = false
+
+    // 触控手势/长按倍速状态
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchSeeking = false
+    private var touchSeekStartMs = 0L
+    private var touchSeekTargetMs = 0L
+    private var touchBoosting = false
+    private var userDraggingSeek = false
+    private var remoteBoosting = false
+    private var tapKey = -1
+    private var tapTime = 0L
+    private var boostArmedKey = -1
+    private var boostArmedAt = 0L
+
+    private val touchGesture by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                handleScreenTap(e)
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!panelVisible && !listVisible) togglePlay()
+                return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                if (!panelVisible && !listVisible) startBoostByTouch()
+            }
+        })
+    }
     private var wasLoggedIn = false
     private var speed = 1f
     private var readyPos = -1
@@ -315,7 +345,7 @@ class FeedActivity : Activity() {
             val h = activeHolder()
             val dur = player.duration
             if (h != null) {
-                if (dur > 0) {
+                if (dur > 0 && !userDraggingSeek && !touchSeeking) {
                     val p = ((player.currentPosition * 1000) / dur).toInt().coerceIn(0, 1000)
                     h.seekBar.progress = p
                     h.progressAlways.progress = p
@@ -479,6 +509,14 @@ class FeedActivity : Activity() {
                 if (dur > 0) player.seekTo(dur * progress / 1000)
             }
 
+            override fun onSeekStart() {
+                userDraggingSeek = true
+            }
+
+            override fun onSeekEnd() {
+                userDraggingSeek = false
+            }
+
             override fun onTogglePlay() {
                 togglePlay()
             }
@@ -494,19 +532,6 @@ class FeedActivity : Activity() {
         rv.overScrollMode = View.OVER_SCROLL_NEVER
         snap = PagerSnapHelper()
         snap.attachToRecyclerView(rv)
-        // 触控：单击画面唤出/隐藏控件、收起首页列表、展开相关推荐收纳条
-        val gesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                handleScreenTap(e)
-                return true
-            }
-        })
-        rv.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
-            override fun onInterceptTouchEvent(r: RecyclerView, e: MotionEvent): Boolean {
-                gesture.onTouchEvent(e)
-                return false
-            }
-        })
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
             updateStripExpand()
             if (overlayVisible) scheduleHideOverlay()
@@ -2828,11 +2853,92 @@ class FeedActivity : Activity() {
             }
         }
         if (overlayVisible) {
-            if (isControlFocused()) return
+            // 点在控件/横条上交给控件自己处理；点空白画面才收起控件
+            if (h != null && findClickableAt(h.overlay, e.rawX, e.rawY) != null) return
             hideOverlay()
         } else {
             showOverlay(false)
         }
+    }
+
+    // ---------------- 触控手势（双击暂停 / 横向拖动进度 / 长按倍速） ----------------
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        try {
+            if (!panelVisible && !listVisible) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        touchDownX = ev.x
+                        touchDownY = ev.y
+                        touchSeeking = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!touchSeeking) {
+                            val dx = ev.x - touchDownX
+                            val dy = ev.y - touchDownY
+                            if (kotlin.math.abs(dx) > dp(26) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
+                                touchSeeking = true
+                                touchSeekStartMs = player.currentPosition
+                                touchSeekTargetMs = touchSeekStartMs
+                            }
+                        }
+                        if (touchSeeking) {
+                            val dur = player.duration
+                            if (dur > 0) {
+                                val w = root.width.coerceAtLeast(1)
+                                val delta = ((ev.x - touchDownX) / w * dur * 0.8).toLong()
+                                touchSeekTargetMs = (touchSeekStartMs + delta).coerceIn(0L, dur)
+                                val p = ((touchSeekTargetMs * 1000) / dur).toInt().coerceIn(0, 1000)
+                                activeHolder()?.let { h ->
+                                    h.seekBar.progress = p
+                                    h.tvTime.text = formatDuration(touchSeekTargetMs / 1000) + " / " + formatDuration(dur / 1000)
+                                }
+                                showHint("进度 " + formatDuration(touchSeekTargetMs / 1000))
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (touchSeeking) {
+                            try { player.seekTo(touchSeekTargetMs) } catch (_: Exception) {}
+                            touchSeeking = false
+                        }
+                        if (touchBoosting) stopBoostByTouch()
+                    }
+                }
+            }
+            touchGesture.onTouchEvent(ev)
+        } catch (_: Exception) {
+        }
+        if (touchSeeking && ev.actionMasked == MotionEvent.ACTION_MOVE) return true
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun fmtSpeed(v: Float): String = if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()
+
+    private fun startBoostByTouch() {
+        if (!player.isPlaying || playError) return
+        touchBoosting = true
+        try { player.setPlaybackSpeed(Prefs.playBoostSpeed) } catch (_: Exception) {}
+        showHint("倍速 " + fmtSpeed(Prefs.playBoostSpeed) + "×（松开恢复）")
+    }
+
+    private fun stopBoostByTouch() {
+        if (!touchBoosting) return
+        touchBoosting = false
+        try { player.setPlaybackSpeed(speed) } catch (_: Exception) {}
+    }
+
+    private fun startBoostByRemote() {
+        if (!player.isPlaying || playError) return
+        remoteBoosting = true
+        try { player.setPlaybackSpeed(Prefs.playBoostSpeed) } catch (_: Exception) {}
+        showHint("倍速 " + fmtSpeed(Prefs.playBoostSpeed) + "×（松开恢复）")
+    }
+
+    private fun stopBoostByRemote() {
+        if (!remoteBoosting) return
+        remoteBoosting = false
+        try { player.setPlaybackSpeed(speed) } catch (_: Exception) {}
     }
 
     private fun stripVisible(h: FeedAdapter.VH): Boolean = h.upHeader.visibility == View.VISIBLE
@@ -3107,6 +3213,7 @@ class FeedActivity : Activity() {
             "like" -> handleAction(FeedAdapter.A_LIKE, currentPos)
             "dislike" -> handleAction(FeedAdapter.A_DISLIKE, currentPos)
             "fav" -> handleAction(FeedAdapter.A_FAV, currentPos)
+            "boost" -> { /* 长按倍速：双击后长按触发 */ }
         }
     }
 
@@ -3147,6 +3254,31 @@ class FeedActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val k = event.keyCode
+        // 双击（同一键快速按两次）后长按 → 倍速播放：OK 键或绑定为 boost 的按键
+        val boostEligible = isOkKey(k) || Prefs.keyAction(k) == "boost"
+        if (boostEligible && !panelVisible && !listVisible) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (boostArmedKey == k && now - boostArmedAt <= 2500L) {
+                    if (!remoteBoosting) startBoostByRemote()
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                if (remoteBoosting && boostArmedKey == k) {
+                    stopBoostByRemote()
+                    boostArmedKey = -1
+                    return true
+                }
+                if (tapKey == k && now - tapTime <= 420L) {
+                    boostArmedKey = k
+                    boostArmedAt = now
+                    tapKey = -1
+                } else {
+                    tapKey = k
+                    tapTime = now
+                }
+            }
+        }
         if (event.action == KeyEvent.ACTION_UP) {
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (seekHoldDir != 0) {
@@ -3191,13 +3323,10 @@ class FeedActivity : Activity() {
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (isOkKey(k) && event.repeatCount == 0) okDownWhenOverlay = overlayVisible
-            val digit = digitOfKey(k)
-            if (digit >= 0) {
-                val act = Prefs.remoteKey(digit)
-                if (act != "none") {
-                    if (event.repeatCount == 0) runRemoteAction(act)
-                    return true
-                }
+            val act = Prefs.keyAction(k)
+            if (act != "none" && act != "boost") {
+                if (event.repeatCount == 0) runRemoteAction(act)
+                return true
             }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 val dir = if (k == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1

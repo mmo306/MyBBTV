@@ -252,11 +252,60 @@ object Prefs {
         get() = sp.getString("search_history", "") ?: ""
         set(v) = sp.edit().putString("search_history", v).apply()
 
-    /** 遥控器数字键(0-9)自定义动作：none/history/account/settings/search/search_clear */
-    fun remoteKey(digit: Int): String = sp.getString("remote_key_" + digit, "none") ?: "none"
-    fun setRemoteKey(digit: Int, action: String) {
-        sp.edit().putString("remote_key_" + digit, action).apply()
+    /** 遥控器按键绑定：keyCode → action（存储 "keycode=action;..."），兼容旧版 digital 键绑定 */
+    private fun ensureKeyMapMigrated() {
+        if (sp.getBoolean("keymap_migrated", false)) return
+        val sb = StringBuilder()
+        for (d in 0..9) {
+            val a = sp.getString("remote_key_" + d, "none") ?: "none"
+            if (a != "none") {
+                val kc = android.view.KeyEvent.KEYCODE_0 + d
+                if (sb.isNotEmpty()) sb.append(';')
+                sb.append(kc).append('=').append(a)
+            }
+        }
+        sp.edit().putString("keymap", sb.toString()).putBoolean("keymap_migrated", true).apply()
     }
+
+    private fun keyMapRaw(): LinkedHashMap<Int, String> {
+        ensureKeyMapMigrated()
+        val out = LinkedHashMap<Int, String>()
+        val raw = sp.getString("keymap", "") ?: ""
+        if (raw.isEmpty()) return out
+        for (part in raw.split(";")) {
+            val i = part.indexOf('=')
+            if (i <= 0) continue
+            val kc = part.substring(0, i).toIntOrNull() ?: continue
+            val act = part.substring(i + 1)
+            if (act.isNotEmpty() && act != "none") out[kc] = act
+        }
+        return out
+    }
+
+    private fun saveKeyMap(map: Map<Int, String>) {
+        sp.edit().putString("keymap", map.entries.joinToString(";") { it.key.toString() + "=" + it.value }).apply()
+    }
+
+    fun keyAction(keyCode: Int): String = keyMapRaw()[keyCode] ?: "none"
+
+    /** 绑定按键：同按键覆盖，同功能先清掉其它按键 */
+    fun setKeyAction(keyCode: Int, action: String) {
+        val map = keyMapRaw()
+        map.entries.removeAll { it.value == action }
+        if (action == "none") map.remove(keyCode) else map[keyCode] = action
+        saveKeyMap(map)
+    }
+
+    fun keysForAction(action: String): List<Int> = keyMapRaw().filterValues { it == action }.keys.toList()
+
+    /** 双击后长按的倍速（屏幕长按同用） */
+    var playBoostSpeed: Float
+        get() = sp.getFloat("play_boost_speed", 3.0f)
+        set(v) = sp.edit().putFloat("play_boost_speed", v.coerceIn(1.25f, 5f)).apply()
+
+    /** 旧接口（数字键）保留兼容 */
+    fun remoteKey(digit: Int): String = keyAction(android.view.KeyEvent.KEYCODE_0 + digit)
+    fun setRemoteKey(digit: Int, action: String) = setKeyAction(android.view.KeyEvent.KEYCODE_0 + digit, action)
 
     /** 登录账号的硬币数（B 站 nav 接口 money 字段） */
     var loginCoin: Int
