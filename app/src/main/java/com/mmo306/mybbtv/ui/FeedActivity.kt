@@ -2738,6 +2738,7 @@ class FeedActivity : Activity() {
     /** 收起=只留标题栏（封面列表不占高度，整块贴底）；展开=封面列表显示，整块一起往上顶 */
     private fun applyStripState(h: FeedAdapter.VH) {
         h.rvRelated.visibility = if (stripExpanded) View.VISIBLE else View.GONE
+        h.tvUpHint.visibility = if (stripExpanded) View.GONE else View.VISIBLE
         h.stripBox.translationY = 0f
         if (stripExpanded) {
             h.rvRelated.post {

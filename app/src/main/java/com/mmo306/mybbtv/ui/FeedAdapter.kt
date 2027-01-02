@@ -97,6 +97,7 @@ class FeedAdapter(
         val upHeader: View = view.findViewById(R.id.upHeader)
         val tvUpTag: TextView = view.findViewById(R.id.tvUpTag)
         val tvUpTitle: TextView = view.findViewById(R.id.tvUpTitle)
+        val tvUpHint: TextView = view.findViewById(R.id.tvUpHint)
         val progressAlways: ProgressBar = view.findViewById(R.id.progressAlways)
         val tvLoadingBox: View = view.findViewById(R.id.tvLoadingBox)
         val tvLoading: TextView = view.findViewById(R.id.tvLoading)
