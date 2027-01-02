@@ -62,7 +62,7 @@ class SettingsActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun addRow(title: String, summary: String, iconRes: Int = 0, onClick: (() -> Unit)?) {
+    private fun addRow(title: String, summary: String, iconRes: Int = 0, badge: String? = null, onClick: (() -> Unit)?) {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setBackgroundResource(R.drawable.bg_list_item)
@@ -101,7 +101,8 @@ class SettingsActivity : Activity() {
         }
         if (onClick != null) {
             box.setOnClickListener {
-                pendingFocusIndex = container.indexOfChild(box)
+                val parentInContainer = (box.parent as? android.view.View) ?: box
+                pendingFocusIndex = container.indexOfChild(parentInContainer)
                 onClick()
             }
             box.setOnFocusChangeListener { v, focused ->
@@ -111,7 +112,23 @@ class SettingsActivity : Activity() {
         }
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.setMargins(0, 0, 0, dp(10))
-        container.addView(box, lp)
+        if (badge != null) {
+            // 右侧下方小数字图标（带圆圈）
+            val wrap = FrameLayout(this)
+            wrap.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            val bt = TextView(this)
+            bt.text = badge
+            bt.setTextColor(Color.parseColor("#FFFB7299"))
+            bt.textSize = 20f
+            bt.setTypeface(null, Typeface.BOLD)
+            val blp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+            blp.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
+            blp.setMargins(0, 0, dp(14), dp(8))
+            wrap.addView(bt, blp)
+            container.addView(wrap, lp)
+        } else {
+            container.addView(box, lp)
+        }
     }
 
     private fun clear() {
@@ -120,7 +137,10 @@ class SettingsActivity : Activity() {
             (container.parent as? ScrollView)?.scrollTo(0, 0)
             val idx = if (pendingFocusIndex in 0 until container.childCount) pendingFocusIndex else 0
             pendingFocusIndex = -1
-            if (idx in 0 until container.childCount) container.getChildAt(idx).requestFocus()
+            if (idx in 0 until container.childCount) {
+                val v = container.getChildAt(idx)
+                if (v is FrameLayout && v.childCount > 0) v.getChildAt(0).requestFocus() else v.requestFocus()
+            }
         }
     }
 
@@ -313,25 +333,39 @@ class SettingsActivity : Activity() {
         tvTitle.text = "遥控器自定义按键"
         clear()
         addRow("退格键", "固定绑定：菜单键（MENU），不支持自定义") {}
-        val labels = arrayOf(
-            "未绑定", "历史 / 收藏", "账号", "设置", "搜索", "搜索（清空按钮）",
-            "弹幕 开/关", "字幕 开/关", "关注 / 追更", "点赞", "踩", "收藏"
+        val actions = listOf(
+            "history" to "历史 / 收藏",
+            "account" to "账号",
+            "settings" to "设置",
+            "search" to "搜索",
+            "search_clear" to "搜索（清空按钮）",
+            "toggle_danmaku" to "弹幕 开/关",
+            "toggle_subtitle" to "字幕 开/关",
+            "follow" to "关注 / 追更",
+            "like" to "点赞",
+            "dislike" to "踩",
+            "fav" to "收藏"
         )
-        val values = arrayOf(
-            "none", "history", "account", "settings", "search", "search_clear",
-            "toggle_danmaku", "toggle_subtitle", "follow", "like", "dislike", "fav"
-        )
-        val digits = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)
-        for (d in digits) {
-            val curIdx = values.indexOf(Prefs.remoteKey(d)).coerceAtLeast(0)
-            addRow("数字键 $d", "当前：" + labels[curIdx]) {
-                choice("数字键 $d", labels, curIdx) { which ->
-                    Prefs.setRemoteKey(d, values[which])
+        for ((value, label) in actions) {
+            val bound = (0..9).firstOrNull { Prefs.remoteKey(it) == value }
+            val badge = if (bound != null) circled(bound) else null
+            addRow(label, if (bound != null) "已绑定：数字键 $bound" else "未绑定", badge = badge) {
+                val opts = arrayOf("未绑定") + (1..9).map { "数字键 $it" } + "数字键 0"
+                val cur = if (bound == null) 0 else if (bound == 0) 10 else bound
+                choice(label, opts, cur) { which ->
+                    // 同一功能只保留一个数字键；同一数字键只对应一个功能（覆盖即可）
+                    for (d in 0..9) if (Prefs.remoteKey(d) == value) Prefs.setRemoteKey(d, "none")
+                    if (which > 0) {
+                        val d = if (which == 10) 0 else which
+                        Prefs.setRemoteKey(d, value)
+                    }
                     renderRemoteKeys()
                 }
             }
         }
     }
+
+    private fun circled(n: Int): String = if (n in 0..9) "⓪①②③④⑤⑥⑦⑧⑨"[n].toString() else n.toString()
 
     // ---------------- 弹幕 ----------------
 
