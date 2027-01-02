@@ -38,7 +38,7 @@ class FocusRetainer(private val rv: RecyclerView) {
             lastChild = null
             if (suppressed) return
             // 等这一帧布局/回收结束，再看焦点是否真的掉出了列表
-            scheduleRestore(90)
+            scheduleRestore(24)
         }
     }
 
@@ -77,7 +77,7 @@ class FocusRetainer(private val rv: RecyclerView) {
     }
 
     /** 主动把焦点放回指定条目（数据刷新后保留焦点用） */
-    fun refocus(pos: Int, delay: Long = 50) {
+    fun refocus(pos: Int, delay: Long = 24) {
         lastPos = pos
         suppressed = false
         pending?.let { handler.removeCallbacks(it) }
@@ -123,7 +123,7 @@ class FocusRetainer(private val rv: RecyclerView) {
         }
         // 条目已被滚出屏幕：滚回去再试（只滚一次，避免反复跳动）
         if (tries == 8) rv.scrollToPosition(p)
-        if (tries > 0) handler.postDelayed({ tryFocus(p, tries - 1) }, 40)
+        if (tries > 0) handler.postDelayed({ tryFocus(p, tries - 1) }, 24)
     }
 }
 

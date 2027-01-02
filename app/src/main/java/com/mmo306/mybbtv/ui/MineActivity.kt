@@ -32,6 +32,8 @@ class MineActivity : Activity() {
     private lateinit var avatar: ImageView
     private lateinit var tvName: TextView
     private lateinit var tvInfo: TextView
+    private lateinit var tvLevel: TextView
+    private lateinit var tvVip: TextView
     private lateinit var btnAccount: TextView
     private lateinit var rvFuncs: RecyclerView
     private lateinit var funcAdapter: FuncAdapter
@@ -52,6 +54,8 @@ class MineActivity : Activity() {
         avatar = findViewById(R.id.avatar)
         tvName = findViewById(R.id.tvName)
         tvInfo = findViewById(R.id.tvInfo)
+        tvLevel = findViewById(R.id.tvLevel)
+        tvVip = findViewById(R.id.tvVip)
         btnAccount = findViewById(R.id.btnAccount)
         rvFuncs = findViewById(R.id.rvFuncs)
 
@@ -79,9 +83,22 @@ class MineActivity : Activity() {
         val logged = Api.isLogin()
         if (logged) {
             tvName.text = Api.loginName().ifBlank { "已登录" }
+            val lvInt = Api.loginLevelInt().coerceIn(0, 6)
+            tvLevel.text = "LV" + lvInt
+            tvLevel.setTextColor(levelColor(lvInt))
+            val vipText = if (Api.loginVipStatus() == 1) {
+                val lbl = Api.loginVipLabel()
+                when {
+                    lbl.isNotBlank() -> lbl
+                    Api.loginVipType() == 2 -> "年度大会员"
+                    Api.loginVipType() == 1 -> "大会员"
+                    else -> ""
+                }
+            } else ""
+            tvVip.text = if (vipText.isNotEmpty()) vipText else "大会员"
+            tvVip.setTextColor(if (vipText.isNotEmpty()) android.graphics.Color.parseColor("#FFF25D8C") else android.graphics.Color.parseColor("#FF6B6560"))
             val info = StringBuilder()
             val lv = Api.loginLevel()
-            if (lv.isNotBlank()) info.append("LV").append(lv).append("  ·  ")
             if (Api.loginMid() > 0) info.append("UID ").append(Api.loginMid())
             tvInfo.text = info.toString().ifBlank { "已登录 B站 账号" }
             if (Api.loginFace().isNotBlank()) {
@@ -93,6 +110,9 @@ class MineActivity : Activity() {
             btnAccount.text = "退出登录"
         } else {
             tvName.text = "未登录"
+            tvLevel.text = ""
+            tvVip.text = "大会员"
+            tvVip.setTextColor(android.graphics.Color.parseColor("#FF6B6560"))
             tvInfo.text = "扫码登录后可同步历史、收藏与互动"
             avatar.setImageDrawable(null)
             btnAccount.text = "扫码登录"
@@ -113,6 +133,16 @@ class MineActivity : Activity() {
             }
         )
         funcAdapter.setAll(funcs)
+    }
+
+    private fun levelColor(level: Int): Int = when (level) {
+        1 -> android.graphics.Color.parseColor("#FFBFBFBF")
+        2 -> android.graphics.Color.parseColor("#FF95DDDD")
+        3 -> android.graphics.Color.parseColor("#FF7BA7FF")
+        4 -> android.graphics.Color.parseColor("#FFA78BFF")
+        5 -> android.graphics.Color.parseColor("#FFFF8A5B")
+        6 -> android.graphics.Color.parseColor("#FFFF4E4E")
+        else -> android.graphics.Color.parseColor("#FF8E8E8E")
     }
 
     private fun showAbout() {

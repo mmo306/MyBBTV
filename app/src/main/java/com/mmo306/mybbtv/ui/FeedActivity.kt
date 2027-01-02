@@ -141,10 +141,12 @@ class FeedActivity : Activity() {
         val raw = Prefs.homeTabs
         val editable = ArrayList<Tab>()
         if (raw.isNotEmpty()) {
-            for (k in raw.split(",").map { it.trim() }) {
-                val t = byKey[k] ?: continue
-                if (t.key in fixedKeys || editable.any { it.key == k }) continue
-                editable.add(t)
+            if (raw.trim() != "-") {
+                for (k in raw.split(",").map { it.trim() }) {
+                    val t = byKey[k] ?: continue
+                    if (t.key in fixedKeys || editable.any { it.key == k }) continue
+                    editable.add(t)
+                }
             }
         } else {
             editable.addAll(editableDefault)
@@ -202,6 +204,8 @@ class FeedActivity : Activity() {
     private var stripCycle = -1
     /** 每个视频记住用户选的横条模式（0 合集 / 1 推荐 / 2 投稿），回来时不再重置 */
     private val stripModeByBvid = HashMap<String, Int>()
+    /** 横条排序：0 默认 / 1 最新发布 / 2 最多播放 */
+    private var stripSort = 0
     /** 相关推荐结果缓存，避免每次切回视频都重新请求/重新加载 */
     private val relateCache = HashMap<String, List<VideoItem>>()
     private var seasonEpisodes: List<VideoItem> = emptyList()
@@ -1243,6 +1247,7 @@ class FeedActivity : Activity() {
     }
 
     private fun showSeasonStrip(holder: FeedAdapter.VH, bvid: String) {
+        updateSortText(holder)
         val list = seasonEpisodes
         if (list.isEmpty()) {
             fallbackRelated(holder, bvid)
@@ -1739,7 +1744,19 @@ class FeedActivity : Activity() {
         }
     }
 
-    private fun setStrip(holder: FeedAdapter.VH, bvid: String, list: List<VideoItem>, isUp: Boolean = true) {
+    private fun sortStrip(list: List<VideoItem>): List<VideoItem> = when (stripSort) {
+        1 -> list.sortedByDescending { it.pubdate }
+        2 -> list.sortedByDescending { it.viewCount }
+        else -> list
+    }
+
+    private fun updateSortText(h: FeedAdapter.VH) {
+        h.btnSort.text = when (stripSort) { 0 -> "排序"; 1 -> "最新"; else -> "最多" }
+    }
+
+    private fun setStrip(holder: FeedAdapter.VH, bvid: String, rawList: List<VideoItem>, isUp: Boolean = true) {
+        val list = sortStrip(rawList)
+        updateSortText(holder)
         if (list.isEmpty()) {
             holder.relatedAdapter.setAll(emptyList(), bvid)
             holder.rvRelated.visibility = View.GONE
@@ -1919,6 +1936,18 @@ class FeedActivity : Activity() {
                     else -> loadUpVideos(h, it)
                 }
                 showHint("横条：" + when (m) { 0 -> "合集"; 1 -> "相关推荐"; else -> "UP 主投稿" })
+                return
+            }
+            FeedAdapter.A_STRIP_SORT -> {
+                val h = activeHolder() ?: return
+                stripSort = (stripSort + 1) % 3
+                updateSortText(h)
+                val cur = h.relatedAdapter.items.toList()
+                val curB = items.getOrNull(currentPos)?.bvid ?: ""
+                if (cur.isNotEmpty() && stripCycle != 0) {
+                    setStrip(h, curB, cur, isUp = stripCycle == 2)
+                }
+                showHint("横条排序：" + when (stripSort) { 0 -> "默认排序"; 1 -> "最新发布"; else -> "最多播放" })
                 return
             }
             FeedAdapter.A_COIN -> {
@@ -2726,8 +2755,8 @@ class FeedActivity : Activity() {
         val h = activeHolder() ?: return
         if (!overlayVisible) return
         val f: View? = currentFocus ?: rv.findFocus()
-        // 只有焦点真正在视频封面列表里才展开；聚焦到标题栏不算，保持收起（只露标题）
-        val inStrip = f != null && isInside(h.rvRelated, f)
+        // 焦点移到「合集/投稿/相关」或排序按钮、或进入封面列表，都展开视频栏
+        val inStrip = f != null && isInside(h.stripBox, f)
         val want = inStrip || stripHeld
         if (!stripVisible(h)) return
         if (want == stripExpanded) return
@@ -2740,22 +2769,18 @@ class FeedActivity : Activity() {
         h.rvRelated.visibility = if (stripExpanded) View.VISIBLE else View.GONE
         h.tvUpHint.visibility = if (stripExpanded) View.GONE else View.VISIBLE
         h.stripBox.translationY = 0f
-        if (stripExpanded) {
-            h.rvRelated.post {
-                if (currentFocus == null || !isInside(h.rvRelated, currentFocus)) {
-                    h.rvRelated.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
-                }
-            }
-        }
     }
 
-    /** 焦点进入/离开横条时由方向键调用，避免焦点掉到不可见控件上 */
-    private fun expandStripAndFocus(h: FeedAdapter.VH, expand: Boolean) {
+    /** 从标题按钮按下方向键：展开并把焦点放进封面列表 */
+    private fun enterStripList(h: FeedAdapter.VH) {
         if (!stripVisible(h)) return
         stripHeld = false
-        stripExpanded = expand
+        stripExpanded = true
         applyStripState(h)
-        if (!expand) h.tvUpTag.requestFocus()
+        h.rvRelated.post {
+            val vh = h.rvRelated.findViewHolderForAdapterPosition(0)
+            if (vh != null) vh.itemView.requestFocus() else h.rvRelated.requestFocus()
+        }
     }
 
     private fun resetStripState(h: FeedAdapter.VH) {
@@ -2795,10 +2820,12 @@ class FeedActivity : Activity() {
         val order = ArrayList<String>()
         val visible = HashSet<String>()
         if (savedRaw.isNotEmpty()) {
-            for (k in savedRaw.split(",").map { it.trim() }) {
-                if (k.isEmpty() || editable.none { it.key == k } || order.contains(k)) continue
-                order.add(k)
-                visible.add(k)
+            if (savedRaw.trim() != "-") {
+                for (k in savedRaw.split(",").map { it.trim() }) {
+                    if (k.isEmpty() || editable.none { it.key == k } || order.contains(k)) continue
+                    order.add(k)
+                    visible.add(k)
+                }
             }
             for (t in editable) if (!order.contains(t.key)) order.add(t.key)
         } else {
@@ -2808,10 +2835,12 @@ class FeedActivity : Activity() {
             }
         }
         fun commit() {
-            Prefs.homeTabs = order.filter { visible.contains(it) }.joinToString(",")
+            val vis = order.filter { visible.contains(it) }
+            Prefs.homeTabs = if (vis.isEmpty()) "-" else vis.joinToString(",")
             applyTabs()
         }
-        fun render(): AlertDialog {
+        var dialogRef: AlertDialog? = null
+        fun render(focusKey: String?) {
             val box = LinearLayout(this)
             box.orientation = LinearLayout.VERTICAL
             box.setPadding(dp(24), dp(8), dp(24), dp(8))
@@ -2826,8 +2855,7 @@ class FeedActivity : Activity() {
             rows.orientation = LinearLayout.VERTICAL
             scroll.addView(rows)
             box.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(380)))
-            val dialogRef = arrayOfNulls<AlertDialog>(1)
-            var focusIdx = 0
+            var focusTarget: View? = null
             for ((idx, key) in order.withIndex()) {
                 val name = editable.firstOrNull { it.key == key }?.name ?: key
                 val row = LinearLayout(this)
@@ -2844,10 +2872,8 @@ class FeedActivity : Activity() {
                 label.setOnClickListener {
                     if (visible.contains(key)) visible.remove(key) else visible.add(key)
                     commit()
-                    dialogRef[0]?.dismiss()
-                    render().also { dialogRef[0] = it; it.show(); it.setOnDismissListener { } }
-                    // 重新打开后焦点回到当前行
-                    rows.post { }
+                    dialogRef?.dismiss()
+                    render(key)
                 }
                 val left = TextView(this)
                 left.text = "◀"
@@ -2862,6 +2888,8 @@ class FeedActivity : Activity() {
                         order.removeAt(i)
                         order.add(i - 1, key)
                         commit()
+                        dialogRef?.dismiss()
+                        render(key)
                     }
                 }
                 val right = TextView(this)
@@ -2877,23 +2905,28 @@ class FeedActivity : Activity() {
                         order.removeAt(i)
                         order.add(i + 1, key)
                         commit()
+                        dialogRef?.dismiss()
+                        render(key)
                     }
                 }
                 row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(left)
                 row.addView(right)
                 rows.addView(row)
-                if (idx == focusIdx) rows.post { label.requestFocus() }
+                if (focusKey == key || (focusKey == null && idx == 0)) focusTarget = label
             }
-            return AlertDialog.Builder(this, R.style.AppDialog)
+            val d = AlertDialog.Builder(this, R.style.AppDialog)
                 .setTitle("编辑首页分区栏")
                 .setView(box)
                 .setPositiveButton("完成", null)
                 .create()
+            dialogRef = d
+            d.show()
+            val ft = focusTarget
+            if (ft != null) rows.post { if (ft.isAttachedToWindow) ft.requestFocus() }
         }
         if (order.isEmpty()) return
-        val d = render()
-        d.show()
+        render(null)
     }
 
     private fun applyTabs() {
@@ -3100,12 +3133,9 @@ class FeedActivity : Activity() {
                     val hNow = activeHolder()
                     val fNow = currentFocus
                     if (hNow != null && fNow != null) {
-                        if (k == KeyEvent.KEYCODE_DPAD_DOWN && fNow.id == R.id.tvUpTag && stripVisible(hNow)) {
-                            expandStripAndFocus(hNow, true)
-                            return true
-                        }
-                        if (k == KeyEvent.KEYCODE_DPAD_UP && isInside(hNow.rvRelated, fNow)) {
-                            expandStripAndFocus(hNow, false)
+                        if (k == KeyEvent.KEYCODE_DPAD_DOWN &&
+                            (fNow.id == R.id.tvUpTag || fNow.id == R.id.btnSort) && stripVisible(hNow)) {
+                            enterStripList(hNow)
                             return true
                         }
                     }
@@ -3183,7 +3213,7 @@ class FeedActivity : Activity() {
                     return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
-                    showList()
+                    if (fromList) finish() else showList()
                     return true
                 }
             }

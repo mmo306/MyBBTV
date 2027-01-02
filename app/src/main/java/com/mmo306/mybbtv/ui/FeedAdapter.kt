@@ -51,6 +51,7 @@ class FeedAdapter(
         const val A_STRIP_TOGGLE = 14
         const val A_LATER = 15
         const val A_UP_AVATAR = 16
+        const val A_STRIP_SORT = 17
     }
 
     val liked = HashSet<String>()
@@ -98,6 +99,7 @@ class FeedAdapter(
         val tvUpTag: TextView = view.findViewById(R.id.tvUpTag)
         val tvUpTitle: TextView = view.findViewById(R.id.tvUpTitle)
         val tvUpHint: TextView = view.findViewById(R.id.tvUpHint)
+        val btnSort: TextView = view.findViewById(R.id.btnSort)
         val progressAlways: ProgressBar = view.findViewById(R.id.progressAlways)
         val tvLoadingBox: View = view.findViewById(R.id.tvLoadingBox)
         val tvLoading: TextView = view.findViewById(R.id.tvLoading)
@@ -128,6 +130,7 @@ class FeedAdapter(
         bindButton(vh.btnQuality, A_QUALITY)
         bindButton(vh.btnSettings, A_SETTINGS)
         bindButton(vh.tvUpTag, A_STRIP_TOGGLE)
+        bindButton(vh.btnSort, A_STRIP_SORT)
         val circles = listOf(vh.btnFollow, vh.btnLike, vh.btnDislike, vh.btnCoin, vh.btnFav, vh.btnLater, vh.btnDanmaku)
         circles.forEach { it.nextFocusDownId = R.id.seekBar }
         vh.seekBar.nextFocusUpId = R.id.btnLike
@@ -258,7 +261,7 @@ class FeedAdapter(
             btnFav.isSelected = faved.contains(bvid)
             btnLater.isSelected = later.contains(bvid)
             btnFollow.isSelected = followed.contains(bvid)
-            btnFollow.text = if (followed.contains(bvid)) "已关" else "+"
+            btnFollow.text = if (followed.contains(bvid)) "√" else "+"
             btnDanmaku.isSelected = danmakuOn
             btnSubtitle.isSelected = subtitleOn
             btnAuto.isSelected = autoNextOn

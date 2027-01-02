@@ -470,14 +470,6 @@ class LibraryActivity : Activity() {
                 }
                 return true
             }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && isOnTabBar() && items.isNotEmpty()) {
-                userTouched = true
-                val p = lastListPos.coerceIn(0, items.size - 1)
-                rvList.post {
-                    rvList.findViewHolderForAdapterPosition(p)?.itemView?.requestFocus()
-                }
-                return true
-            }
             userTouched = true
         }
         return super.dispatchKeyEvent(event)
