@@ -282,10 +282,6 @@ class FeedActivity : Activity() {
     private var touchBoosting = false
     private var userDraggingSeek = false
     private var remoteBoosting = false
-    private var tapKey = -1
-    private var tapTime = 0L
-    private var boostArmedKey = -1
-    private var boostArmedAt = 0L
 
     private val touchGesture by lazy {
         GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -1159,6 +1155,7 @@ class FeedActivity : Activity() {
         seasonEpisodes = emptyList()
         seasonTitle = ""
         stripCycle = -1
+        remoteBoosting = false
         if (panelVisible) closePanel(false)
         handler.removeCallbacks(hideOverlayTask)
         attachedPos = pos
@@ -2928,17 +2925,20 @@ class FeedActivity : Activity() {
         try { player.setPlaybackSpeed(speed) } catch (_: Exception) {}
     }
 
-    private fun startBoostByRemote() {
-        if (!player.isPlaying || playError) return
+    private fun toggleBoostByRemote() {
+        if (remoteBoosting) {
+            remoteBoosting = false
+            try { player.setPlaybackSpeed(speed) } catch (_: Exception) {}
+            showHint("倍速已恢复 " + fmtSpeed(speed) + "×")
+            return
+        }
+        if (!player.isPlaying || playError) {
+            showHint("当前未在播放")
+            return
+        }
         remoteBoosting = true
         try { player.setPlaybackSpeed(Prefs.playBoostSpeed) } catch (_: Exception) {}
-        showHint("倍速 " + fmtSpeed(Prefs.playBoostSpeed) + "×（松开恢复）")
-    }
-
-    private fun stopBoostByRemote() {
-        if (!remoteBoosting) return
-        remoteBoosting = false
-        try { player.setPlaybackSpeed(speed) } catch (_: Exception) {}
+        showHint("倍速 " + fmtSpeed(Prefs.playBoostSpeed) + "×（再按恢复）")
     }
 
     private fun stripVisible(h: FeedAdapter.VH): Boolean = h.upHeader.visibility == View.VISIBLE
@@ -3254,31 +3254,6 @@ class FeedActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val k = event.keyCode
-        // 双击（同一键快速按两次）后长按 → 倍速播放：OK 键或绑定为 boost 的按键
-        val boostEligible = isOkKey(k) || Prefs.keyAction(k) == "boost"
-        if (boostEligible && !panelVisible && !listVisible) {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                if (boostArmedKey == k && now - boostArmedAt <= 2500L) {
-                    if (!remoteBoosting) startBoostByRemote()
-                    return true
-                }
-            } else if (event.action == KeyEvent.ACTION_UP) {
-                if (remoteBoosting && boostArmedKey == k) {
-                    stopBoostByRemote()
-                    boostArmedKey = -1
-                    return true
-                }
-                if (tapKey == k && now - tapTime <= 420L) {
-                    boostArmedKey = k
-                    boostArmedAt = now
-                    tapKey = -1
-                } else {
-                    tapKey = k
-                    tapTime = now
-                }
-            }
-        }
         if (event.action == KeyEvent.ACTION_UP) {
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (seekHoldDir != 0) {
@@ -3324,7 +3299,12 @@ class FeedActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (isOkKey(k) && event.repeatCount == 0) okDownWhenOverlay = overlayVisible
             val act = Prefs.keyAction(k)
-            if (act != "none" && act != "boost") {
+            if (act == "boost") {
+                // 绑定为倍速的按键：单击切换倍速（再按恢复原速）
+                if (event.repeatCount == 0) toggleBoostByRemote()
+                return true
+            }
+            if (act != "none") {
                 if (event.repeatCount == 0) runRemoteAction(act)
                 return true
             }

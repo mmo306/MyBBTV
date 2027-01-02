@@ -191,7 +191,7 @@ class SettingsActivity : Activity() {
         addRow("音视频设置", "硬解、免登录 1080P、CDN、画质、解码格式、缓冲、缓存") { renderMedia() }
         addRow("播放器设置", "播放顺序、画面尺寸、进度条常显、观看人数") { renderPlayer() }
         addRow("弹幕设置", "显示区域占比（默认 20%）、字号、原版颜色、不透明度、屏蔽词、开关") { renderDanmaku() }
-        addRow("遥控器相关", "自定义按键（按功能绑定按键）、长按倍速；退格固定为菜单键；不允许绑定上下左右/OK/菜单/返回/音量/关机等系统键") { renderRemoteKeys() }
+        addRow("遥控器相关", "自定义按键（按功能绑定按键）、切换倍速；退格固定为菜单键；不允许绑定上下左右/OK/菜单/返回/音量/关机等系统键") { renderRemoteKeys() }
         addRow("外观设置", "界面缩放") { renderAppearance() }
         addRow("其它设置", "HTTP/2、重试、代理、空降助手、关于与致谢、退出登录") { renderOther() }
         addRow(
@@ -443,7 +443,7 @@ class SettingsActivity : Activity() {
         tvTitle.text = "遥控器相关"
         clear()
         val speeds = floatArrayOf(1.5f, 2f, 2.5f, 3f, 4f, 5f)
-        addRow("长按倍速", "双击遥控按键后长按（或长按屏幕）触发，松开恢复；当前：" + speedText(Prefs.playBoostSpeed) + "×") {
+        addRow("倍速数值", "遥控器绑定「切换倍速」的按键单击开启/恢复（长按屏幕也能临时倍速）；当前：" + speedText(Prefs.playBoostSpeed) + "×") {
             var cur = speeds.indexOfFirst { kotlin.math.abs(it - Prefs.playBoostSpeed) < 0.01f }
             if (cur < 0) cur = 3
             choice("长按倍速", speeds.map { speedText(it) + "×" }.toTypedArray(), cur) { w ->
@@ -465,7 +465,7 @@ class SettingsActivity : Activity() {
             "like" to "点赞",
             "dislike" to "踩",
             "fav" to "收藏",
-            "boost" to "长按倍速（双击后长按）"
+            "boost" to "切换倍速（单击开/关）"
         )
         var i = 0
         while (i < actions.size) {
