@@ -1490,15 +1490,28 @@ object Api {
 
     suspend fun danmakuAll(cid: Long, durationSec: Long): List<Danmaku> {
         val segs = ((durationSec + 359) / 360).toInt().coerceIn(1, 120)
+        // 超长视频有几十段（每段 6 分钟），串行拉取要几十秒；按批并行，减少等待与占用
         val out = ArrayList<Danmaku>()
-        for (i in 1..segs) {
-            try {
-                val bytes = danmakuSeg(cid, i)
-                if (bytes.isNotEmpty()) out.addAll(DanmakuParser.parse(bytes))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
+        val batch = 4
+        var start = 1
+        while (start <= segs) {
+            val end = (start + batch - 1).coerceAtMost(segs)
+            val parts = coroutineScope {
+                (start..end).map { i ->
+                    async {
+                        try {
+                            val bytes = danmakuSeg(cid, i)
+                            if (bytes.isNotEmpty()) DanmakuParser.parse(bytes) else emptyList<Danmaku>()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList<Danmaku>()
+                        }
+                    }
+                }.awaitAll()
             }
+            for (p in parts) out.addAll(p)
+            start = end + 1
         }
         return out
     }
