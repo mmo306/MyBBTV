@@ -163,6 +163,8 @@ class DanmakuView @JvmOverloads constructor(
             val y = top + l.lane * lh + ts
             if (y > areaBottom + ts) continue
             val x = w - t * (w + l.width) / dur
+            // 描边也跟随不透明度设置，否则拉低透明度时黑边仍不透明，看着像没生效
+            strokePaint.alpha = (0xCC * opacity).toInt().coerceIn(24, 0xCC)
             canvas.drawText(l.text, x, y, strokePaint)
             val alpha = (255 * opacity).toInt().coerceIn(30, 255) shl 24
             fillPaint.color = alpha or (if (colorful) (l.color and 0xFFFFFF) else 0xFFFFFF)
