@@ -2684,11 +2684,19 @@ class FeedActivity : Activity() {
 
     private fun stripVisible(h: FeedAdapter.VH): Boolean = h.stripBox.visibility == View.VISIBLE && h.rvRelated.visibility == View.VISIBLE
 
+    /** 收起时露出的高度：显示完整的标题栏（投稿 / Ta的作品）；没有标题栏时露封面顶部约 1/5 */
+    private fun stripPeekHeight(h: FeedAdapter.VH): Int {
+        val header = h.upHeader
+        if (header.visibility == View.VISIBLE && header.height > 0) return header.bottom + dp(2)
+        return dp(28)
+    }
+
     private fun updateStripExpand() {
         val h = activeHolder() ?: return
         if (!overlayVisible) return
         val f: View? = currentFocus ?: rv.findFocus()
-        val inStrip = f != null && isInside(h.stripBox, f)
+        // 只有焦点真正在视频封面列表里才展开；聚焦到标题栏不算，保持收起（露出标题）
+        val inStrip = f != null && isInside(h.rvRelated, f)
         val want = inStrip || stripHeld
         if (want == stripExpanded) return
         stripExpanded = want
@@ -2697,7 +2705,7 @@ class FeedActivity : Activity() {
             box.post { if (overlayVisible) { stripExpanded = !want; updateStripExpand() } }
             return
         }
-        val peek = dp(26)
+        val peek = stripPeekHeight(h)
         val target = if (want) 0f else (box.height - peek).coerceAtLeast(0).toFloat()
         box.animate().translationY(target).setDuration(180).start()
     }
@@ -2708,7 +2716,7 @@ class FeedActivity : Activity() {
         h.stripBox.animate().cancel()
         h.stripBox.post {
             if (stripExpanded || stripHeld) return@post
-            val peek = dp(26)
+            val peek = stripPeekHeight(h)
             h.stripBox.translationY = (h.stripBox.height - peek).coerceAtLeast(0).toFloat()
         }
         h.rvRelated.setOnTouchListener { _, ev ->
