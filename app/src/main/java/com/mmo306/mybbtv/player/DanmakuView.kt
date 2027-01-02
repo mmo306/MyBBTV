@@ -26,6 +26,7 @@ class DanmakuView @JvmOverloads constructor(
     private val lines = ArrayList<Line>()
     private var source: List<Danmaku> = emptyList()
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val platePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val density = resources.displayMetrics.density
     private val durationMs = 9000L
@@ -203,12 +204,23 @@ class DanmakuView @JvmOverloads constructor(
         val areaBottom = h * areaRatio
         val alpha = ((255 * opacity).toInt().coerceIn(30, 255)) shl 24
         val white = Color.rgb(0xF5, 0xF7, 0xFA)
+        // 亮背景下的可读性：不再用硬描边，而是在文字后面垫一层柔和的半透明暗色圆角底（随不透明度变化）
+        val plateAlpha = ((opacity * 92f).toInt().coerceIn(16, 110)) shl 24
+        platePaint.color = plateAlpha
+        val padH = ts * 0.16f
+        val topOff = ts * 0.93f
+        val bottomOff = ts * 0.26f
+        val radius = ts * 0.36f
         for (l in lines) {
             val t = now - l.timeMs
             if (t < 0 || t > durationMs) continue
             val y = top + l.lane * lh + ts
             if (y > areaBottom + ts) continue
             val x = w - t * (w + l.width) / dur
+            canvas.drawRoundRect(
+                x - padH, y - topOff, x + l.width + padH, y + bottomOff,
+                radius, radius, platePaint
+            )
             fillPaint.color = alpha or (if (colorful) (l.color and 0xFFFFFF) else white)
             canvas.drawText(l.text, x, y, fillPaint)
         }
