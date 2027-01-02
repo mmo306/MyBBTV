@@ -150,7 +150,8 @@ class FeedAdapter(
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
         vh.seekBar.setOnFocusChangeListener { v, focused ->
-            v.animate().scaleY(if (focused) 2.4f else 1f).setDuration(110).start()
+            // 进度条聚焦只轻微放大（原 2.4 倍会把缓冲条/进度条拉成粗块）
+            v.animate().scaleY(if (focused) 1.35f else 1f).setDuration(110).start()
         }
         vh.seekBar.setOnKeyListener { _, keyCode, event ->
             if (event.action == android.view.KeyEvent.ACTION_DOWN) {
