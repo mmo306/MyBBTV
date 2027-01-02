@@ -19,8 +19,8 @@ android {
         applicationId = "com.mmo306.mybbtv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 32
-        versionName = "2.6.0"
+        versionCode = 33
+        versionName = "2.6.1"
     }
 
     flavorDimensions += "abi"
