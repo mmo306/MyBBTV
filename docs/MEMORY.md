@@ -3,14 +3,14 @@
 ## 概况
 - 工程：`/root/workspace/MyBBTV`（Kotlin + Android View + Media3 ExoPlayer 1.4.1 + OkHttp + Gson + Coil 2.6）
 - GitHub：`mmo306/MyBBTV`（公开）；官网 Pages：`https://mmo306.github.io/MyBBTV/`（docs/ 目录）
-- 包名 `com.mmo306.mybbtv`，minSdk 23，compileSdk 35，targetSdk 35；应用显示名 **MyBB TV**（manifestPlaceholders appLabel，所有 flavor 相同，无 32/64 后缀）
-- 三个 flavor：arm32 / arm64 / universal；versionName 2.6.5、versionCode 37（已发布 v2.6.5）
+- 包名 `com.mmo306.mybbtv`，minSdk 21（Android 5.0+），compileSdk 35，targetSdk 35；应用显示名 **MyBB TV**（manifestPlaceholders appLabel，所有 flavor 相同，无 32/64 后缀）
+- 三个 flavor：arm32 / arm64 / universal；versionName 2.6.9、versionCode 41（已发布 v2.6.9；2.6.6 未单独发版）
 - 许可证：GPL-3.0（LICENSE，仿 PiliPlus）
 - 固定签名：GitHub Secrets（SIGN_KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS=lumusic / KEY_PASSWORD，LuMusicTV 备份 keystore，CN=Lu Music TV）。本地不可写 .jks/.keystore（安全策略），测试/发布包一律走 CI。
 - CI：`.github/workflows/android.yml`；push main → 构建并上传 artifact `MyBBTV-apks`（不发 Release）；push tag `v*` → 发布 Release（名称=版本号不带 v，说明=提交信息+致谢 PiliPlus）。构建产物命名 `MyBBTV_android_<ver>_<sha7>_<abi>.apk`。
 
 ## 发版流程
-1. 改 `app/build.gradle.kts` versionCode/versionName（当前 2.6.5 / 37），提交详细 commit message（作为 Release 说明）。
+1. 改 `app/build.gradle.kts` versionCode/versionName（当前 2.6.9 / 41），提交详细 commit message（作为 Release 说明）。
 2. 推送 main 或直接推 tag `vX.Y.Z`（CI Release workflow 需要 tag push 事件）。
 3. 网络特殊：本机 `github.com:443` 经常不可达，`/etc/hosts` 把 github.com→20.205.243.166、api.github.com→20.205.243.168 可通；`git push` 仍可能失败 → 用 GitHub API 推提交（blobs→trees→commits→PATCH refs/heads/main，创建 tag：POST /git/refs refs/tags/vX.Y.Z），触发 CI。
 4. `gh run list/watch`，`gh release download` 下载 APK，拷到 `/sdcard/Download/DSH-Go/MyBBTV/`。
@@ -34,6 +34,24 @@
 - 网络：IPv4 优先 DNS（Net.ipv4Dns，全部客户端）、HTTP/2 默认开、官方 CDN 优先/避开 mcdn+pcdn、OkHttp 媒体源 + SimpleCache 100MB、封面小图、预约请求错峰（首帧后 700/1600/2200/3600ms）。
 - 空降助手：BilibiliSponsorBlock；分类策略（跳过一次/手动/不跳过）、最短时长、统计上报、服务器状态（第三方客户端）。
 - 其它：触控支持（点画面显隐控件、进度条拖动、返回手势一致）、所有头像/二维码/图片圆角、自适应圆角图标、fitSystemBars 手机横屏状态栏适配、Touch 全屏等。
+
+## v2.6.1 ~ v2.6.9 更新要点（2027-01-02）
+- 焦点保护 FocusRetainer（首页列表/历史收藏列表/搜索网格/相关推荐横条）：记最后聚焦条目，条目被回收或焦点掉到别的条目时拉回；只认 RecyclerView 直接子 View（避免聚焦 rv 自身导致 LayoutParams ClassCastException）；列表头部插入时 offset 同步；reset/hold/refocus 接口。
+- DASH 播放失败 ERROR_CODE_IO_UNSPECIFIED 根因：`ManifestDataSource.getUri()` 返回 null → ExoPlayer StatsDataSource.checkNotNull 空指针；改为返回 DataSpec.uri 后 DASH 正常（含 8 小时超长视频），不再回退低清 durl。播放失败自动重试：DASH→durl→备用线路→降清晰度。
+- 番剧：首页分区栏默认在 游戏 与 音乐 之间；搜索番剧 tab；PGC 接口 pgcRank/pgcEpisodes/pgcPlay（/pgc/view/web/season + v2 playurl）。
+- 首页分区栏：音乐之后分区可增减/排序（Prefs.homeTabs）；首页列表无操作 N 秒自动进全屏（默认 3，0 关）。
+- 历史/收藏页：追番 tab；单/双栏按分区记忆（Prefs.libraryDualOf/setLibraryDual）；从列表或双栏按钮按上/返回回当前分区标签。
+- 账号：等级原版配色 + 大会员/年度大会员徽章；主页账号胶囊旁与账号页显示硬币（nav 的 money，Prefs.loginCoin）；设置/历史收藏/退出登录图标统一；手机端沉浸全屏（isPhoneDevice→immersiveFullscreen）。
+- 全屏播放器：控件 5 秒自动隐藏（焦点在横条/拖进度不隐藏）；点继续播放立即隐藏控件（okDownWhenOverlay 防松手重复 togglePlay）；缓冲提示延迟 450ms 防「加载中↔播放」闪；进度条自定义 drawable `seek_progress.xml`（背景/浅粉缓冲 #FFFFC2D4/粉进度，上下 insets 10dp，聚焦缩放 1.35）；相关推荐/合集/投稿横条：收起只露标题栏（↓ 更多视频），焦点到标题/排序按钮即展开，标题行常显不等加载；排序：排序→最新→最多→倒序（合集也排序）。
+- 来自搜索/历史等列表的全屏页：BACK 第一次唤出控件，控件可见时再 BACK 才回来源界面；全屏返回首页列表按实际停留页定位（snapPosition + listRetainer.reset）。
+- 搜索：新增「历史搜索」（Prefs.searchHistory 最多 30）；点猜你想搜/历史词条后焦点自动到右侧当前标签；搜索页退格固定 MENU 键；支持 EXTRA_ACTION="clear" 打开即清空聚焦清空按钮。
+- 遥控器自定义按键（设置页）：数字键 1~0 绑定 none/history/account/settings/search/search_clear（Prefs.remoteKey）；通过按键打开的界面返回逻辑与正常进入一致。
+- 弹幕 DanmakuView：亮白圆润无描边（sans-serif-rounded）；不透明度作用于整个填充色；原版弹幕颜色开关（Prefs.danmakuColor 默认 false）；平滑时间插值（SystemClock 对齐，偏差>400ms 重对齐）；刷新循环常驻（playing setter 重启 ticker）；分段拉取每批 3 段并行+失败重试一次+dmCid 失败重置可再拉。
+- 投币：只用 Web `/x/web-interface/coin/add` + csrf（App 接口无 access_key 会「非法访问」）。
+- 列表分页：去掉「旧缓存整页命中就提前停」与「不足 pageSize 就停」；收藏夹接口加 platform=web；guard 300 页；LocalCache 默认 cap 5000。
+- 主页返回：列表→分区栏→再返回弹「你确定要退出BBTV吗？」（取消/确定右下，默认焦点确定）；菜单键弹窗只剩 刷新列表/搜索视频/编辑首页分区栏/设置。
+- TV 调试：`adb connect 192.168.5.104:5555`；screencap 截屏、uiautomator dump 看焦点；电视 logcat 不可读，看 `/sdcard/Android/data/com.mmo306.mybbtv/files/log/mybbtv.log`（App.kt 崩溃兜底写 `[Crash]`）。
+- README/官网加「☕ 支持 MyBB TV」（爱发电 https://afdian.com/a/mmo306，assets/screenshots/afdian.png）与「同作者其他作品 lanproxy」；lanproxy 仓库也加了同样板块（作品卡片为 MyBB TV，docs/mybbtv_icon.png）。
 
 ## 已知问题 / 待办
 - 进度球在电视上仍偶发被纵向拉长（用户暂时搁置）。
