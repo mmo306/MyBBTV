@@ -247,6 +247,12 @@ object Prefs {
         get() = sp.getBoolean("library_dual", false)
         set(v) = sp.edit().putBoolean("library_dual", v).apply()
 
+    /** 历史/收藏页按分区记忆单双栏：0 历史 1 收藏 2 稍后播放 3 追番 */
+    fun libraryDualOf(mode: Int): Boolean = sp.getBoolean("library_dual_" + mode, false)
+    fun setLibraryDual(mode: Int, v: Boolean) {
+        sp.edit().putBoolean("library_dual_" + mode, v).apply()
+    }
+
     /** 番剧/影视自动跳过会员试看提示 */
     var pgcAutoNext: Boolean
         get() = sp.getBoolean("pgc_auto_next", true)

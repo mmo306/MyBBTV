@@ -73,7 +73,8 @@ class LibraryActivity : Activity() {
         btnLater.setTextColor(tabColors)
         btnBangumi.setTextColor(tabColors)
         btnDual.setOnClickListener {
-            com.mmo306.mybbtv.Prefs.libraryDual = !com.mmo306.mybbtv.Prefs.libraryDual
+            // 只改当前分区的单双栏状态，切到别的分区用那个分区自己的记忆
+            com.mmo306.mybbtv.Prefs.setLibraryDual(mode, !com.mmo306.mybbtv.Prefs.libraryDualOf(mode))
             applyDual()
             listRetainer.refocus(lastListPos, 60)
         }
@@ -182,13 +183,17 @@ class LibraryActivity : Activity() {
         btnFav.isSelected = m == 1
         btnLater.isSelected = m == 2
         btnBangumi.isSelected = m == 3
+        applyDual()
     }
 
     private fun applyDual() {
-        val dual = com.mmo306.mybbtv.Prefs.libraryDual
+        val dual = com.mmo306.mybbtv.Prefs.libraryDualOf(mode)
         btnDual.text = if (dual) "双栏" else "单栏"
         btnDual.isSelected = dual
-        rvList.layoutManager = if (dual) GridLayoutManager(this, 2) else LinearLayoutManager(this)
+        val target = if (dual) GridLayoutManager(this, 2) else LinearLayoutManager(this)
+        if (rvList.layoutManager?.javaClass != target.javaClass || (rvList.layoutManager is GridLayoutManager) != dual) {
+            rvList.layoutManager = target
+        }
     }
 
     private fun openSeason(item: VideoItem) {
