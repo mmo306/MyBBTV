@@ -11,10 +11,12 @@ import java.io.ByteArrayInputStream
 class ManifestDataSource(private val bytes: ByteArray) : DataSource {
 
     private var stream: ByteArrayInputStream? = null
+    private var uri: Uri = Uri.EMPTY
 
     override fun addTransferListener(transferListener: TransferListener) {}
 
     override fun open(dataSpec: DataSpec): Long {
+        uri = dataSpec.uri
         stream = ByteArrayInputStream(bytes)
         return bytes.size.toLong()
     }
@@ -26,7 +28,7 @@ class ManifestDataSource(private val bytes: ByteArray) : DataSource {
         return if (n == -1) C.RESULT_END_OF_INPUT else n
     }
 
-    override fun getUri(): Uri? = null
+    override fun getUri(): Uri = uri
 
     override fun getResponseHeaders(): Map<String, List<String>> = emptyMap()
 

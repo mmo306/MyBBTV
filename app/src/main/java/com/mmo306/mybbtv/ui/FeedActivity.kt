@@ -342,7 +342,18 @@ class FeedActivity : Activity() {
         val it = items.getOrNull(currentPos)
         if (h != null && it != null && !isFinishing && !(it.kind == 1 && it.seasonId > 0L)) playItem(h, it)
     }
-    private val hideOverlayTask = Runnable { if (!isControlFocused()) hideOverlay() }
+    private val hideOverlayTask = Runnable {
+        if (!overlayVisible || panelVisible || listVisible) return@Runnable
+        val f = currentFocus
+        val h = activeHolder()
+        val inStrip = f != null && h != null && isInside(h.stripBox, f)
+        if (inStrip || seekHoldDir != 0) {
+            // 正在浏览视频横条或拖动进度条：稍后再隐藏
+            scheduleHideOverlay()
+            return@Runnable
+        }
+        hideOverlay()
+    }
     private val longPressTask = Runnable {
         okLongFired = true
         tripleAll()
@@ -481,7 +492,10 @@ class FeedActivity : Activity() {
                 return false
             }
         })
-        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> updateStripExpand() }
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ ->
+            updateStripExpand()
+            if (overlayVisible) scheduleHideOverlay()
+        }
         rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
@@ -1136,6 +1150,7 @@ class FeedActivity : Activity() {
             maybeLoadMore(pos)
             return
         }
+        prepareStripPlaceholder(holder, item)
         holder.poster.visibility = View.VISIBLE
         holder.seekBar.progress = 0
         holder.progressAlways.progress = 0
@@ -1230,6 +1245,25 @@ class FeedActivity : Activity() {
             else -> 1
         }
         return stripCycle
+    }
+
+    /** 标题行（投稿/相关/合集 + 排序 + 标题）先显示出来，不用等列表加载完 */
+    private fun prepareStripPlaceholder(holder: FeedAdapter.VH, item: VideoItem) {
+        val mode = currentStripMode(item)
+        holder.tvUpTag.text = when (mode) {
+            0 -> "合集"
+            1 -> "推荐"
+            else -> "投稿"
+        }
+        updateSortText(holder)
+        holder.tvUpTitle.text = when (mode) {
+            0 -> seasonTitle.ifEmpty { "合集" }
+            1 -> "相关推荐"
+            else -> "Ta的作品"
+        }
+        holder.tvUpHint.visibility = View.VISIBLE
+        holder.upHeader.visibility = View.VISIBLE
+        holder.rvRelated.visibility = View.GONE
     }
 
     private fun loadStrip(holder: FeedAdapter.VH, item: VideoItem) {
@@ -1673,7 +1707,8 @@ class FeedActivity : Activity() {
         } else {
             holder.relatedAdapter.setAll(emptyList(), item.bvid)
             holder.rvRelated.visibility = View.GONE
-            holder.upHeader.visibility = View.GONE
+            holder.upHeader.visibility = View.VISIBLE
+            holder.tvUpTitle.text = "加载中…"
             upJob = scope.launch {
                 try {
                     val d = Api.videoDetail(item.bvid)
@@ -1758,9 +1793,14 @@ class FeedActivity : Activity() {
         val list = sortStrip(rawList)
         updateSortText(holder)
         if (list.isEmpty()) {
+            // 列表为空也保留标题行，避免标题栏忽隐忽现把控件顶来顶去
             holder.relatedAdapter.setAll(emptyList(), bvid)
             holder.rvRelated.visibility = View.GONE
-            holder.upHeader.visibility = View.GONE
+            holder.upHeader.visibility = View.VISIBLE
+            holder.tvUpHint.visibility = View.VISIBLE
+            if (holder.tvUpTitle.text.isNullOrBlank() || holder.tvUpTitle.text == "加载中…") {
+                holder.tvUpTitle.text = "暂无视频"
+            }
             return
         }
         if (holder.relatedAdapter.matches(list, bvid)) {
@@ -2757,7 +2797,7 @@ class FeedActivity : Activity() {
         val f: View? = currentFocus ?: rv.findFocus()
         // 焦点移到「合集/投稿/相关」或排序按钮、或进入封面列表，都展开视频栏
         val inStrip = f != null && isInside(h.stripBox, f)
-        val want = inStrip || stripHeld
+        val want = (inStrip || stripHeld) && h.relatedAdapter.itemCount > 0
         if (!stripVisible(h)) return
         if (want == stripExpanded) return
         stripExpanded = want
