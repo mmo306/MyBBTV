@@ -122,6 +122,12 @@
                 android:text="综合" />
 
             <TextView
+                android:id="@+id/tabBangumi"
+                style="@style/PillS"
+                android:layout_marginStart="8dp"
+                android:text="番剧" />
+
+            <TextView
                 android:id="@+id/tabMedia"
                 style="@style/PillS"
                 android:layout_marginStart="8dp"

@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 /** 账号 / 我的 页面（云视听小电视的账号页精简版） */
 class MineActivity : Activity() {
 
-    private data class Func(val icon: String, val label: String, val action: () -> Unit)
+    private data class Func(val icon: Int, val label: String, val action: () -> Unit)
 
     private lateinit var avatar: ImageView
     private lateinit var tvName: TextView
@@ -98,17 +98,17 @@ class MineActivity : Activity() {
             btnAccount.text = "扫码登录"
         }
         funcs = arrayListOf(
-            Func("设", "设置") { startActivity(Intent(this, SettingsActivity::class.java)) },
-            Func("史", "历史 / 收藏") { startActivity(Intent(this, LibraryActivity::class.java)) },
-            Func("i", "关于我们") { showAbout() },
-            if (logged) Func("退", "退出登录") {
+            Func(R.drawable.ic_settings, "设置") { startActivity(Intent(this, SettingsActivity::class.java)) },
+            Func(R.drawable.ic_history, "历史 / 收藏") { startActivity(Intent(this, LibraryActivity::class.java)) },
+            Func(R.drawable.ic_info, "关于我们") { showAbout() },
+            if (logged) Func(R.drawable.ic_logout, "退出登录") {
                 AlertDialog.Builder(this, R.style.AppDialog)
                     .setTitle("退出登录")
                     .setMessage("确定退出当前登录账号？")
                     .setPositiveButton("退出") { _, _ -> Api.logout(); render() }
                     .setNegativeButton("取消", null)
                     .show()
-            } else Func("登", "扫码登录") {
+            } else Func(R.drawable.ic_logout, "扫码登录") {
                 startActivity(Intent(this, LoginActivity::class.java))
             }
         )
@@ -159,7 +159,7 @@ class MineActivity : Activity() {
         }
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val icon: TextView = v.findViewById(R.id.icon)
+            val icon: ImageView = v.findViewById(R.id.icon)
             val label: TextView = v.findViewById(R.id.label)
         }
 
@@ -176,7 +176,7 @@ class MineActivity : Activity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val f = items[position]
-            holder.icon.text = f.icon
+            holder.icon.setImageResource(f.icon)
             holder.label.text = f.label
         }
 

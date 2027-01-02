@@ -231,4 +231,24 @@ object Prefs {
         if (bvid.isEmpty()) return
         sp.edit().remove("prog_" + bvid).apply()
     }
+
+    /** 首页列表无操作自动进入全屏的秒数（0 = 关闭，默认 3 秒） */
+    var autoFullscreenSec: Int
+        get() = sp.getInt("auto_fullscreen_sec", 3)
+        set(v) = sp.edit().putInt("auto_fullscreen_sec", v.coerceIn(0, 120)).apply()
+
+    /** 首页分区栏：显示的分区 key（逗号分隔，按顺序） */
+    var homeTabs: String
+        get() = sp.getString("home_tabs", "") ?: ""
+        set(v) = sp.edit().putString("home_tabs", v).apply()
+
+    /** 历史/收藏页双栏显示 */
+    var libraryDual: Boolean
+        get() = sp.getBoolean("library_dual", false)
+        set(v) = sp.edit().putBoolean("library_dual", v).apply()
+
+    /** 番剧/影视自动跳过会员试看提示 */
+    var pgcAutoNext: Boolean
+        get() = sp.getBoolean("pgc_auto_next", true)
+        set(v) = sp.edit().putBoolean("pgc_auto_next", v).apply()
 }

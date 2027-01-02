@@ -10,8 +10,10 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -73,6 +75,7 @@ class FeedActivity : Activity() {
         private const val T_RCMD = 0
         private const val T_POPULAR = 1
         private const val T_AREA = 2
+        private const val T_BANGUMI = 3
 
         private val QN_NAME = mapOf(
             127 to "自动", 126 to "杜比", 125 to "HDR", 120 to "4K", 116 to "1080P60",
@@ -102,28 +105,55 @@ class FeedActivity : Activity() {
         }
     }
 
-    private data class Tab(val name: String, val type: Int, val arg: Int = 0)
+    private data class Tab(val name: String, val type: Int, val arg: Int = 0, val key: String = "")
 
     private data class CachedPlay(val data: PlayData, val cid: Long)
 
-    private val tabs = listOf(
-        Tab("推荐", T_RCMD),
-        Tab("热门", T_POPULAR),
-        Tab("动画", T_AREA, 1),
-        Tab("游戏", T_AREA, 4),
-        Tab("音乐", T_AREA, 3),
-        Tab("舞蹈", T_AREA, 129),
-        Tab("知识", T_AREA, 36),
-        Tab("科技", T_AREA, 188),
-        Tab("生活", T_AREA, 160),
-        Tab("美食", T_AREA, 211),
-        Tab("动物圈", T_AREA, 217),
-        Tab("鬼畜", T_AREA, 119),
-        Tab("时尚", T_AREA, 155),
-        Tab("娱乐", T_AREA, 5),
-        Tab("影视", T_AREA, 181),
-        Tab("资讯", T_AREA, 202)
+    /** 全部分区（key 用于持久化保存显示与顺序） */
+    private val allTabs = listOf(
+        Tab("推荐", T_RCMD, 0, "rcmd"),
+        Tab("热门", T_POPULAR, 0, "popular"),
+        Tab("动画", T_AREA, 1, "douga"),
+        Tab("游戏", T_AREA, 4, "game"),
+        Tab("番剧", T_BANGUMI, 1, "bangumi"),
+        Tab("音乐", T_AREA, 3, "music"),
+        Tab("舞蹈", T_AREA, 129, "dance"),
+        Tab("知识", T_AREA, 36, "knowledge"),
+        Tab("科技", T_AREA, 188, "tech"),
+        Tab("生活", T_AREA, 160, "life"),
+        Tab("美食", T_AREA, 211, "food"),
+        Tab("动物圈", T_AREA, 217, "animal"),
+        Tab("鬼畜", T_AREA, 119, "kichiku"),
+        Tab("时尚", T_AREA, 155, "fashion"),
+        Tab("娱乐", T_AREA, 5, "ent"),
+        Tab("影视", T_AREA, 181, "cine"),
+        Tab("资讯", T_AREA, 202, "info")
     )
+
+    /** 固定分区（推荐~音乐），只有音乐之后的标签可以增减和排序 */
+    private val fixedKeys = listOf("rcmd", "popular", "douga", "game", "bangumi", "music")
+
+    private var tabs: List<Tab> = buildHomeTabs()
+
+    private fun buildHomeTabs(): List<Tab> {
+        val byKey = allTabs.associateBy { it.key }
+        val editableDefault = allTabs.filter { it.key !in fixedKeys }
+        val raw = Prefs.homeTabs
+        val editable = ArrayList<Tab>()
+        if (raw.isNotEmpty()) {
+            for (k in raw.split(",").map { it.trim() }) {
+                val t = byKey[k] ?: continue
+                if (t.key in fixedKeys || editable.any { it.key == k }) continue
+                editable.add(t)
+            }
+        } else {
+            editable.addAll(editableDefault)
+        }
+        val out = ArrayList<Tab>()
+        for (k in fixedKeys) byKey[k]?.let { out.add(it) }
+        out.addAll(editable)
+        return out
+    }
 
     private lateinit var root: FrameLayout
     private lateinit var rv: RecyclerView
@@ -138,11 +168,17 @@ class FeedActivity : Activity() {
     // 首页列表覆盖层
     private lateinit var listPanel: View
     private lateinit var plList: RecyclerView
+    private lateinit var listRetainer: FocusRetainer
     private lateinit var plTabs: RecyclerView
     private lateinit var plStatus: TextView
     private lateinit var plAccountAvatar: ImageView
+    private lateinit var plAccountName: TextView
+    private lateinit var plAccountLevel: TextView
+    private lateinit var plAccountVip: TextView
     private lateinit var listAdapter: ListAdapter
     private lateinit var tabAdapter: TabAdapter
+    private var stripExpanded = false
+    private var stripHeld = false
     private var listVisible = false
     private var curTab = 0
     private var freshIdx = 1
@@ -218,6 +254,7 @@ class FeedActivity : Activity() {
     private var curDurMs = 0L
     private var curCid = 0L
     private var usingDurl = false
+    private var errorStep = 0
     private var wasPlaying = false
     private var fromList = false
     private var overlayVisible = false
@@ -295,9 +332,9 @@ class FeedActivity : Activity() {
     private val startPlayRunnable = Runnable {
         val h = activeHolder()
         val it = items.getOrNull(currentPos)
-        if (h != null && it != null && !isFinishing) playItem(h, it)
+        if (h != null && it != null && !isFinishing && !(it.kind == 1 && it.seasonId > 0L)) playItem(h, it)
     }
-    private val hideOverlayTask = Runnable { hideOverlay() }
+    private val hideOverlayTask = Runnable { if (!isControlFocused()) hideOverlay() }
     private val longPressTask = Runnable {
         okLongFired = true
         tripleAll()
@@ -312,7 +349,7 @@ class FeedActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_feed)
-        fitSystemBars()
+        if (isPhoneDevice()) immersiveFullscreen() else fitSystemBars()
 
         root = findViewById(R.id.root)
         rv = findViewById(R.id.rv)
@@ -364,11 +401,30 @@ class FeedActivity : Activity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                com.mmo306.mybbtv.AppLog.e("Feed", "onPlayerError usingDurl=" + usingDurl + " code=" + error.errorCode + " name=" + error.errorCodeName + " msg=" + error.message, error)
+                com.mmo306.mybbtv.AppLog.e("Feed", "onPlayerError usingDurl=" + usingDurl + " step=" + errorStep + " code=" + error.errorCode + " name=" + error.errorCodeName + " msg=" + error.message, error)
+                val h = activeHolder()
+                val it = items.getOrNull(currentPos)
+                if (h == null || it == null) {
+                    showPlayerError(error)
+                    return
+                }
                 if (!usingDurl) {
-                    val h = activeHolder()
-                    val it = items.getOrNull(currentPos)
-                    if (h != null && it != null) playItem(h, it, forceDurl = true) else showPlayerError(error)
+                    // DASH 失败：回退 durl（兼容老电视）
+                    errorStep = 1
+                    playItem(h, it, forceDurl = true)
+                } else if (errorStep < 2) {
+                    // durl 也失败：先切备用线路再试
+                    errorStep = 2
+                    playItem(h, it, forceDurl = true, backup = true)
+                } else if (errorStep < 3) {
+                    // 还失败：降一档清晰度再试
+                    errorStep = 3
+                    val lower = when {
+                        Prefs.qn > 64 || Prefs.qn == 127 -> 64
+                        Prefs.qn > 32 -> 32
+                        else -> 16
+                    }
+                    playItem(h, it, forceDurl = true, backup = true, qn = lower)
                 } else {
                     showPlayerError(error)
                 }
@@ -404,17 +460,20 @@ class FeedActivity : Activity() {
         rv.overScrollMode = View.OVER_SCROLL_NEVER
         snap = PagerSnapHelper()
         snap.attachToRecyclerView(rv)
-        // 触控：点击画面切换控件/收起列表
-        rv.setOnClickListener {
-            feedTouched = true
-            if (listVisible) {
-                hideList()
-            } else if (overlayVisible) {
-                hideOverlay()
-            } else {
-                showOverlay(false)
+        // 触控：单击画面唤出/隐藏控件、收起首页列表、展开相关推荐收纳条
+        val gesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                handleScreenTap(e)
+                return true
             }
-        }
+        })
+        rv.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+            override fun onInterceptTouchEvent(r: RecyclerView, e: MotionEvent): Boolean {
+                gesture.onTouchEvent(e)
+                return false
+            }
+        })
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> updateStripExpand() }
         rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
@@ -529,6 +588,7 @@ class FeedActivity : Activity() {
             listVisible = true
             listPanel.visibility = View.VISIBLE
             selectTab(0)
+            scheduleAutoFull()
         }
     }
 
@@ -545,6 +605,9 @@ class FeedActivity : Activity() {
         plTabs = listPanel.findViewById(R.id.plTabs)
         plStatus = listPanel.findViewById(R.id.plStatus)
         plAccountAvatar = listPanel.findViewById(R.id.plAccountAvatar)
+        plAccountName = listPanel.findViewById(R.id.plAccountName)
+        plAccountLevel = listPanel.findViewById(R.id.plAccountLevel)
+        plAccountVip = listPanel.findViewById(R.id.plAccountVip)
 
         listAdapter = ListAdapter(items, false, { pos -> onListFocus(pos) }, { pos -> onListClick(pos) })
         plList.clipChildren = false
@@ -553,6 +616,7 @@ class FeedActivity : Activity() {
         plList.adapter = listAdapter
         plList.itemAnimator = null
         plList.overScrollMode = View.OVER_SCROLL_NEVER
+        listRetainer = FocusRetainer(plList)
         plList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 if (!recyclerView.canScrollVertically(1)) loadMore()
@@ -695,6 +759,7 @@ class FeedActivity : Activity() {
         areaPn = 1
         loadingMore = false
         noMore = false
+        listRetainer.reset(0)
         items.clear()
         adapter.notifyDataSetChanged()
         listAdapter.notifyDataSetChanged()
@@ -727,6 +792,7 @@ class FeedActivity : Activity() {
                 if (items.isEmpty()) {
                     addItems(list)
                     if (listVisible && !feedTouched) focusListItem(0)
+                    if (listVisible) scheduleAutoFull()
                     if (!feedTouched) {
                         rv.post {
                             if (feedTouched) return@post
@@ -761,6 +827,7 @@ class FeedActivity : Activity() {
         return when (tab.type) {
             T_RCMD -> Api.feedRcmd(freshIdx++, Prefs.pageSize, Prefs.feedSource)
             T_POPULAR -> Api.popular(popPn++, 20)
+            T_BANGUMI -> Api.pgcRank(tab.arg.coerceAtLeast(1))
             else -> Api.ranking(tab.arg)
         }
     }
@@ -784,6 +851,7 @@ class FeedActivity : Activity() {
                 val list = when (tab.type) {
                     T_RCMD -> Api.feedRcmd(freshIdx++, Prefs.pageSize, Prefs.feedSource)
                     T_POPULAR -> Api.popular(popPn++, 20)
+                    T_BANGUMI -> emptyList()
                     else -> Api.newlist(tab.arg, areaPn++)
                 }
                 if (list.isEmpty()) {
@@ -845,12 +913,53 @@ class FeedActivity : Activity() {
     private fun onListClick(pos: Int) {
         handler.removeCallbacks(jumpRunnable)
         pendingJumpPos = -1
+        val item = items.getOrNull(pos)
+        if (item != null && item.kind == 1 && item.seasonId > 0L) {
+            openBangumi(item)
+            return
+        }
         if (pos in items.indices && pos != currentPos) jumpTo(pos)
         hideList()
     }
 
+    /** 打开番剧/影视：拉取整季剧集后进入全屏播放（有观看进度则续第几集） */
+    private fun openBangumi(item: VideoItem) {
+        val sid = item.seasonId
+        if (sid <= 0L) return
+        showHint("正在打开 " + item.title)
+        scope.launch {
+            try {
+                val eps = withContext(Dispatchers.IO) { Api.pgcEpisodes(sid) }
+                if (eps.isEmpty()) {
+                    showHint("没有可播放的剧集")
+                    return@launch
+                }
+                var start = 0
+                var best = 0L
+                eps.forEachIndexed { i, e ->
+                    val p = if (e.bvid.isNotEmpty()) Prefs.progressOf(e.bvid) else 0L
+                    if (p > best) {
+                        best = p
+                        start = i
+                    }
+                }
+                hideList()
+                val i = Intent(this@FeedActivity, FeedActivity::class.java)
+                i.putExtra(EXTRA_ITEMS, Gson().toJson(eps.take(400)))
+                i.putExtra(EXTRA_INDEX, start.coerceIn(0, eps.size - 1))
+                i.putExtra(EXTRA_TITLE, item.title)
+                startActivity(i)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showHint("番剧加载失败：" + (e.message ?: "网络异常"))
+            }
+        }
+    }
+
     private fun hideList() {
         handler.removeCallbacks(jumpRunnable)
+        handler.removeCallbacks(autoFullTask)
         pendingJumpPos = -1
         listVisible = false
         listPanel.visibility = View.GONE
@@ -871,6 +980,29 @@ class FeedActivity : Activity() {
         listAdapter.notifyDataSetChanged()
         tabAdapter.notifyDataSetChanged()
         focusListItem(currentPos)
+        scheduleAutoFull()
+    }
+
+    // ---------------- 首页无操作自动进入全屏 ----------------
+
+    private val autoFullTask = Runnable {
+        if (!listVisible || fromList || Prefs.autoFullscreenSec <= 0) return@Runnable
+        val f = plList.findFocus() ?: return@Runnable
+        val pos = plList.getChildAdapterPosition(f)
+        if (pos < 0) return@Runnable
+        onListClick(pos)
+    }
+
+    private fun scheduleAutoFull() {
+        handler.removeCallbacks(autoFullTask)
+        val sec = Prefs.autoFullscreenSec
+        if (!listVisible || fromList || sec <= 0) return
+        handler.postDelayed(autoFullTask, sec * 1000L)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (listVisible) scheduleAutoFull()
     }
 
     // ---------------- 页面切换 ----------------
@@ -946,6 +1078,7 @@ class FeedActivity : Activity() {
         sponsorBvid = ""
         sponsorSkipped.clear()
         playError = false
+        errorStep = 0
         seasonEpisodes = emptyList()
         seasonTitle = ""
         stripCycle = -1
@@ -955,7 +1088,46 @@ class FeedActivity : Activity() {
         currentPos = pos
         applyViewConfig(holder)
         holder.danmaku.positionProvider = { player.currentPosition }
+        stripHeld = false
+        resetStripState(holder)
+        if (item.kind == 2 && item.seasonId > 0L) {
+            val eps = items.filter { it.kind == 2 && it.seasonId == item.seasonId }
+            if (eps.size > 1) {
+                seasonEpisodes = eps
+                seasonTitle = item.subtitle.ifEmpty { "番剧" }
+                stripCycle = 0
+            } else {
+                seasonEpisodes = emptyList()
+                seasonTitle = ""
+            }
+        }
         updateStripTag(holder)
+        if (item.kind == 1 && item.seasonId > 0L) {
+            // 番剧季条目：先展示封面，按 OK 再拉取剧集播放
+            playJob?.cancel()
+            handler.removeCallbacks(startPlayRunnable)
+            try {
+                player.stop()
+            } catch (_: Exception) {
+            }
+            overlayVisible = false
+            playingBvid = ""
+            usingDurl = true
+            curCid = 0L
+            curDurMs = 0L
+            holder.poster.visibility = View.VISIBLE
+            holder.poster.load(coverUrl(item.cover, "@640w_360h_1c")) { crossfade(false) }
+            holder.tvLoadingBox.visibility = View.GONE
+            holder.overlay.visibility = View.GONE
+            holder.danmaku.clear()
+            holder.seekBar.progress = 0
+            holder.progressAlways.progress = 0
+            syncAdapterState()
+            adapter.bindInfo(holder, item)
+            holder.loadingInfo.visibility = View.VISIBLE
+            maybeLoadMore(pos)
+            return
+        }
         holder.poster.visibility = View.VISIBLE
         holder.seekBar.progress = 0
         holder.progressAlways.progress = 0
@@ -965,6 +1137,11 @@ class FeedActivity : Activity() {
         handler.removeCallbacks(startPlayRunnable)
         handler.postDelayed(startPlayRunnable, 160)
         maybeLoadMore(pos)
+    }
+
+    private fun currentSeasonItem(): VideoItem? {
+        val it = items.getOrNull(currentPos) ?: return null
+        return if (it.kind == 1 && it.seasonId > 0L) it else null
     }
 
     private fun updateAccountPill() {
@@ -977,8 +1154,38 @@ class FeedActivity : Activity() {
             } else {
                 plAccountAvatar.setImageDrawable(null)
             }
+            val logged = Api.isLogin()
+            val lv = if (logged) Api.loginLevelInt().coerceIn(0, 6) else 0
+            plAccountLevel.text = "LV$lv"
+            plAccountLevel.setTextColor(levelColor(lv))
+            val vipLabel = if (logged && Api.loginVipStatus() == 1) Api.loginVipLabel() else ""
+            val vipText = when {
+                vipLabel.isNotEmpty() -> vipLabel
+                logged && Api.loginVipStatus() == 1 && Api.loginVipType() == 2 -> "年度大会员"
+                logged && Api.loginVipStatus() == 1 && Api.loginVipType() == 1 -> "大会员"
+                else -> ""
+            }
+            if (vipText.isNotEmpty()) {
+                plAccountVip.text = "大会员"
+                plAccountVip.setTextColor(Color.parseColor("#FFF25D8C"))
+            } else {
+                plAccountVip.text = "大会员"
+                plAccountVip.setTextColor(Color.parseColor("#FF6B6560"))
+            }
+            plAccountName.text = if (logged && Api.loginName().isNotBlank()) Api.loginName() else "账号"
         } catch (_: Exception) {
         }
+    }
+
+    /** B站等级原版配色 */
+    private fun levelColor(level: Int): Int = when (level) {
+        1 -> Color.parseColor("#FFBFBFBF")
+        2 -> Color.parseColor("#FF95DDDD")
+        3 -> Color.parseColor("#FF7BA7FF")
+        4 -> Color.parseColor("#FFA78BFF")
+        5 -> Color.parseColor("#FFFF8A5B")
+        6 -> Color.parseColor("#FFFF4E4E")
+        else -> Color.parseColor("#FF8E8E8E")
     }
 
     private fun updateStripTag(holder: FeedAdapter.VH) {
@@ -1028,6 +1235,7 @@ class FeedActivity : Activity() {
         holder.upHeader.visibility = View.VISIBLE
         val idx = list.indexOfFirst { it.bvid == bvid }
         holder.tvUpTitle.text = seasonTitle + " (" + (if (idx >= 0) idx + 1 else 1) + "/" + list.size + ")"
+        holder.stripBox.post { updateStripExpand() }
     }
 
     private fun onPageReady(holder: FeedAdapter.VH, item: VideoItem) {
@@ -1102,6 +1310,7 @@ class FeedActivity : Activity() {
 
     private fun preload(pos: Int) {
         val item = items.getOrNull(pos) ?: return
+        if (item.kind != 0 || item.epId > 0L) return
         val key = item.bvid
         if (key.isEmpty() || playCache.containsKey(key) || preloading.contains(key)) return
         preloading.add(key)
@@ -1126,8 +1335,8 @@ class FeedActivity : Activity() {
         }
     }
 
-    private fun playItem(holder: FeedAdapter.VH, item: VideoItem, forceDurl: Boolean = false) {
-        com.mmo306.mybbtv.AppLog.d("Feed", "playItem bvid=" + item.bvid + " cid=" + item.cid + " durl=" + forceDurl + " qn=" + Prefs.qn + " line=" + Prefs.line)
+    private fun playItem(holder: FeedAdapter.VH, item: VideoItem, forceDurl: Boolean = false, backup: Boolean = false, qn: Int = Prefs.qn) {
+        com.mmo306.mybbtv.AppLog.d("Feed", "playItem bvid=" + item.bvid + " cid=" + item.cid + " durl=" + forceDurl + " backup=" + backup + " qn=" + qn + " line=" + Prefs.line)
         playError = false
         playJob?.cancel()
         dmJob?.cancel()
@@ -1152,12 +1361,21 @@ class FeedActivity : Activity() {
                     }
                 }
                 if (data == null) {
-                    if (cid <= 0L) {
-                        val d = Api.videoDetail(item.bvid)
-                        cid = d.arr("pages").objects().firstOrNull()?.long("cid") ?: 0L
+                    if (item.epId > 0L) {
+                        // 番剧 / 影视
+                        if (cid <= 0L) {
+                            cid = Api.pgcEpisodes(item.seasonId).firstOrNull { it.epId == item.epId }?.cid ?: 0L
+                        }
+                        if (cid <= 0L) throw IOException("没有可播放的剧集")
+                        data = Api.pgcPlay(item.epId, cid, qn, forceDurl)
+                    } else {
+                        if (cid <= 0L) {
+                            val d = Api.videoDetail(item.bvid)
+                            cid = d.arr("pages").objects().firstOrNull()?.long("cid") ?: 0L
+                        }
+                        if (cid <= 0L) throw IOException("没有可播放的分P")
+                        data = Api.play(item.bvid, cid, qn, forceDurl)
                     }
-                    if (cid <= 0L) throw IOException("没有可播放的分P")
-                    data = Api.play(item.bvid, cid, Prefs.qn, forceDurl)
                 }
                 usingDurl = data.dash == null
                 curDurMs = data.durationMs
@@ -1167,7 +1385,7 @@ class FeedActivity : Activity() {
                 }
                 val d: PlayData = data
                 val source = try {
-                    withContext(Dispatchers.IO) { PlayerSources.build(d, Prefs.line == 1) }
+                    withContext(Dispatchers.IO) { PlayerSources.build(d, backup || Prefs.line == 1) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -2078,7 +2296,9 @@ class FeedActivity : Activity() {
         val h = activeHolder() ?: return
         h.overlay.visibility = View.VISIBLE
         overlayVisible = true
+        stripHeld = false
         h.seekBar.requestFocus()
+        h.stripBox.post { updateStripExpand() }
         scheduleHideOverlay()
     }
 
@@ -2092,6 +2312,8 @@ class FeedActivity : Activity() {
             if (isControlFocused()) currentFocus?.clearFocus()
         }
         overlayVisible = false
+        stripHeld = false
+        stripExpanded = false
     }
 
     private fun scheduleHideOverlay() {
@@ -2104,6 +2326,8 @@ class FeedActivity : Activity() {
     private fun togglePlay() {
         if (playError) {
             playError = false
+            errorStep = 0
+            usingDurl = false
             val h = activeHolder()
             val it = items.getOrNull(currentPos)
             if (h != null && it != null) {
@@ -2421,11 +2645,229 @@ class FeedActivity : Activity() {
             .show()
     }
 
+    // ---------------- 触控 / 相关推荐收纳 ----------------
+
+    private fun handleScreenTap(e: MotionEvent) {
+        feedTouched = true
+        if (listVisible) {
+            handler.removeCallbacks(autoFullTask)
+            // 点到列表项/顶部按钮交给控件自己处理；点空白收起列表
+            if (findClickableAt(root, e.rawX, e.rawY) == null) hideList()
+            return
+        }
+        val h = activeHolder()
+        // 相关推荐收纳条：收起点一下展开；点其他位置则收起并隐藏控件
+        if (h != null && overlayVisible && stripVisible(h)) {
+            val loc = IntArray(2)
+            h.stripBox.getLocationOnScreen(loc)
+            val inside = e.rawX >= loc[0] && e.rawX <= loc[0] + h.stripBox.width &&
+                e.rawY >= loc[1] && e.rawY <= loc[1] + h.stripBox.height
+            if (inside) {
+                if (!stripExpanded) {
+                    stripHeld = true
+                    updateStripExpand()
+                }
+                return
+            }
+            if (stripHeld) {
+                stripHeld = false
+                updateStripExpand()
+            }
+        }
+        if (overlayVisible) {
+            if (isControlFocused()) return
+            hideOverlay()
+        } else {
+            showOverlay(false)
+        }
+    }
+
+    private fun stripVisible(h: FeedAdapter.VH): Boolean = h.stripBox.visibility == View.VISIBLE && h.rvRelated.visibility == View.VISIBLE
+
+    private fun updateStripExpand() {
+        val h = activeHolder() ?: return
+        if (!overlayVisible) return
+        val f: View? = currentFocus ?: rv.findFocus()
+        val inStrip = f != null && isInside(h.stripBox, f)
+        val want = inStrip || stripHeld
+        if (want == stripExpanded) return
+        stripExpanded = want
+        val box = h.stripBox
+        if (box.height <= 0) {
+            box.post { if (overlayVisible) { stripExpanded = !want; updateStripExpand() } }
+            return
+        }
+        val peek = dp(26)
+        val target = if (want) 0f else (box.height - peek).coerceAtLeast(0).toFloat()
+        box.animate().translationY(target).setDuration(180).start()
+    }
+
+    private fun resetStripState(h: FeedAdapter.VH) {
+        stripExpanded = false
+        stripHeld = false
+        h.stripBox.animate().cancel()
+        h.stripBox.post {
+            if (stripExpanded || stripHeld) return@post
+            val peek = dp(26)
+            h.stripBox.translationY = (h.stripBox.height - peek).coerceAtLeast(0).toFloat()
+        }
+        h.rvRelated.setOnTouchListener { _, ev ->
+            if (!stripExpanded) {
+                if (ev.action == MotionEvent.ACTION_UP) {
+                    stripHeld = true
+                    updateStripExpand()
+                }
+                true
+            } else false
+        }
+    }
+
+    private fun findClickableAt(v: View, rx: Float, ry: Float): View? {
+        if (v.visibility != View.VISIBLE) return null
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        if (rx < loc[0] || rx > loc[0] + v.width || ry < loc[1] || ry > loc[1] + v.height) return null
+        if (v is ViewGroup) {
+            for (i in v.childCount - 1 downTo 0) {
+                findClickableAt(v.getChildAt(i), rx, ry)?.let { return it }
+            }
+        }
+        return if (v.isClickable && v.isShown && v.isEnabled) v else null
+    }
+
+    // ---------------- 首页分区栏编辑 ----------------
+
+    private fun showTabEditor() {
+        val editable = allTabs.filter { it.key !in fixedKeys }
+        val savedRaw = Prefs.homeTabs
+        val order = ArrayList<String>()
+        val visible = HashSet<String>()
+        if (savedRaw.isNotEmpty()) {
+            for (k in savedRaw.split(",").map { it.trim() }) {
+                if (k.isEmpty() || editable.none { it.key == k } || order.contains(k)) continue
+                order.add(k)
+                visible.add(k)
+            }
+            for (t in editable) if (!order.contains(t.key)) order.add(t.key)
+        } else {
+            for (t in editable) {
+                order.add(t.key)
+                visible.add(t.key)
+            }
+        }
+        fun commit() {
+            Prefs.homeTabs = order.filter { visible.contains(it) }.joinToString(",")
+            applyTabs()
+        }
+        fun render(): AlertDialog {
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            box.setPadding(dp(24), dp(8), dp(24), dp(8))
+            val tip = TextView(this)
+            tip.text = "点分区名可显示/隐藏；◀ ▶ 调整顺序（音乐之后的标签）"
+            tip.setTextColor(Color.parseColor("#FFA9A29B"))
+            tip.textSize = 13f
+            tip.setPadding(0, 0, 0, dp(8))
+            box.addView(tip)
+            val scroll = android.widget.ScrollView(this)
+            val rows = LinearLayout(this)
+            rows.orientation = LinearLayout.VERTICAL
+            scroll.addView(rows)
+            box.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(380)))
+            val dialogRef = arrayOfNulls<AlertDialog>(1)
+            var focusIdx = 0
+            for ((idx, key) in order.withIndex()) {
+                val name = editable.firstOrNull { it.key == key }?.name ?: key
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                val label = TextView(this)
+                label.text = (if (visible.contains(key)) "● " else "○ ") + name
+                label.setTextColor(if (visible.contains(key)) Color.parseColor("#FFF2EDE8") else Color.parseColor("#FFA9A29B"))
+                label.textSize = 17f
+                label.isFocusable = true
+                label.isFocusableInTouchMode = true
+                label.setBackgroundResource(R.drawable.bg_list_item)
+                label.setPadding(dp(14), dp(10), dp(14), dp(10))
+                label.setOnClickListener {
+                    if (visible.contains(key)) visible.remove(key) else visible.add(key)
+                    commit()
+                    dialogRef[0]?.dismiss()
+                    render().also { dialogRef[0] = it; it.show(); it.setOnDismissListener { } }
+                    // 重新打开后焦点回到当前行
+                    rows.post { }
+                }
+                val left = TextView(this)
+                left.text = "◀"
+                left.textSize = 17f
+                left.isFocusable = true
+                left.isFocusableInTouchMode = true
+                left.setPadding(dp(14), dp(10), dp(14), dp(10))
+                left.setBackgroundResource(R.drawable.bg_list_item)
+                left.setOnClickListener {
+                    val i = order.indexOf(key)
+                    if (i > 0) {
+                        order.removeAt(i)
+                        order.add(i - 1, key)
+                        commit()
+                    }
+                }
+                val right = TextView(this)
+                right.text = "▶"
+                right.textSize = 17f
+                right.isFocusable = true
+                right.isFocusableInTouchMode = true
+                right.setPadding(dp(14), dp(10), dp(14), dp(10))
+                right.setBackgroundResource(R.drawable.bg_list_item)
+                right.setOnClickListener {
+                    val i = order.indexOf(key)
+                    if (i in 0 until order.size - 1) {
+                        order.removeAt(i)
+                        order.add(i + 1, key)
+                        commit()
+                    }
+                }
+                row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(left)
+                row.addView(right)
+                rows.addView(row)
+                if (idx == focusIdx) rows.post { label.requestFocus() }
+            }
+            return AlertDialog.Builder(this, R.style.AppDialog)
+                .setTitle("编辑首页分区栏")
+                .setView(box)
+                .setPositiveButton("完成", null)
+                .create()
+        }
+        if (order.isEmpty()) return
+        val d = render()
+        d.show()
+    }
+
+    private fun applyTabs() {
+        val cur = tabs.getOrNull(curTab)?.key
+        tabs = buildHomeTabs()
+        tabAdapter.notifyDataSetChanged()
+        val idx = tabs.indexOfFirst { it.key == cur }
+        if (idx >= 0) {
+            curTab = idx
+            tabAdapter.select(idx)
+        } else if (curTab !in tabs.indices) {
+            curTab = 0
+            tabAdapter.select(0)
+            if (fromList) return
+            selectTab(0)
+        } else {
+            tabAdapter.select(curTab)
+        }
+    }
+
     private fun showMenu() {
         val logged = Api.isLogin()
         val opts = arrayOf(
             if (logged) "退出登录（${Api.loginName()}）" else "扫码登录 B站 账号",
             "搜索视频",
+            "编辑首页分区栏",
             "设置",
             "刷新列表",
             "退出应用"
@@ -2441,9 +2883,10 @@ class FeedActivity : Activity() {
                         startActivity(Intent(this, LoginActivity::class.java))
                     }
                     1 -> startActivity(Intent(this, SearchActivity::class.java))
-                    2 -> startActivity(Intent(this, SettingsActivity::class.java))
-                    3 -> refreshFeed()
-                    4 -> finish()
+                    2 -> showTabEditor()
+                    3 -> startActivity(Intent(this, SettingsActivity::class.java))
+                    4 -> refreshFeed()
+                    5 -> finish()
                 }
             }
             .show()
@@ -2452,6 +2895,7 @@ class FeedActivity : Activity() {
     private fun refreshFeed() {
         handler.removeCallbacks(startPlayRunnable)
         playJob?.cancel()
+        listRetainer.reset(0)
         items.clear()
         adapter.notifyDataSetChanged()
         listAdapter.notifyDataSetChanged()
@@ -2496,6 +2940,12 @@ class FeedActivity : Activity() {
             }
             if (isOkKey(k)) {
                 if (panelVisible || listVisible) return super.dispatchKeyEvent(event)
+                if (currentSeasonItem() != null) {
+                    handler.removeCallbacks(longPressTask)
+                    okLongFired = false
+                    currentSeasonItem()?.let { openBangumi(it) }
+                    return true
+                }
                 if (pressedKind != -1) {
                     handler.removeCallbacks(btnLongRunnable)
                     val fired = btnLongFired
@@ -2638,7 +3088,7 @@ class FeedActivity : Activity() {
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER,
                 KeyEvent.KEYCODE_SPACE -> {
-                    if (event.repeatCount == 0) {
+                    if (currentSeasonItem() == null && event.repeatCount == 0) {
                         okLongFired = false
                         handler.postDelayed(longPressTask, 550)
                     }
@@ -2699,6 +3149,7 @@ class FeedActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(autoFullTask)
         stopSeekHold()
         wasPlaying = player.playWhenReady
         player.pause()
@@ -2717,6 +3168,7 @@ class FeedActivity : Activity() {
         }
         updateAccountPill()
         handler.post(ticker)
+        if (listVisible) scheduleAutoFull()
         if (wasPlaying) player.play()
         val h = activeHolder()
         if (h != null) {

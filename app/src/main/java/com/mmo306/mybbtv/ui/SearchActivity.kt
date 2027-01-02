@@ -38,6 +38,7 @@ class SearchActivity : Activity() {
     private lateinit var tvStatus: TextView
     private lateinit var sortRow: View
     private lateinit var tabAll: TextView
+    private lateinit var tabBangumi: TextView
     private lateinit var tabMedia: TextView
     private lateinit var tabVideo: TextView
     private lateinit var sortDefault: TextView
@@ -59,6 +60,7 @@ class SearchActivity : Activity() {
 
     private val results = ArrayList<VideoItem>()
     private lateinit var resultsAdapter: VideoAdapter
+    private lateinit var resultsRetainer: FocusRetainer
     private lateinit var keyAdapter: KeysAdapter
     private lateinit var suggestAdapter: SuggestAdapter
 
@@ -79,6 +81,7 @@ class SearchActivity : Activity() {
         tvStatus = findViewById(R.id.tvStatus)
         sortRow = findViewById(R.id.sortRow)
         tabAll = findViewById(R.id.tabAll)
+        tabBangumi = findViewById(R.id.tabBangumi)
         tabMedia = findViewById(R.id.tabMedia)
         tabVideo = findViewById(R.id.tabVideo)
         sortDefault = findViewById(R.id.sortDefault)
@@ -102,12 +105,13 @@ class SearchActivity : Activity() {
         rvSuggest.itemAnimator = null
         rvSuggest.overScrollMode = View.OVER_SCROLL_NEVER
 
-        resultsAdapter = VideoAdapter(results) { item -> onResultClick(item) }
+        resultsAdapter = VideoAdapter(results, { item -> onResultClick(item) })
         rvResults.clipChildren = false
         rvResults.clipToPadding = false
         rvResults.layoutManager = GridLayoutManager(this, 3)
         rvResults.adapter = resultsAdapter
         rvResults.itemAnimator = null
+        resultsRetainer = FocusRetainer(rvResults)
         rvResults.overScrollMode = View.OVER_SCROLL_NEVER
         rvResults.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -120,8 +124,9 @@ class SearchActivity : Activity() {
         findViewById<TextView>(R.id.btnSysKeyboard).setOnClickListener { openSystemKeyboard() }
 
         tabAll.setOnClickListener { setTab(0) }
-        tabMedia.setOnClickListener { setTab(1) }
-        tabVideo.setOnClickListener { setTab(2) }
+        tabBangumi.setOnClickListener { setTab(1) }
+        tabMedia.setOnClickListener { setTab(2) }
+        tabVideo.setOnClickListener { setTab(3) }
         sortDefault.setOnClickListener { setSort(0) }
         sortNew.setOnClickListener { setSort(1) }
         sortPlay.setOnClickListener { setSort(2) }
@@ -213,14 +218,15 @@ class SearchActivity : Activity() {
     private fun setTab(i: Int) {
         tab = i
         styleTabs()
-        sortRow.visibility = if (tab == 1) View.GONE else View.VISIBLE
+        sortRow.visibility = if (tab == 2 || tab == 1) View.GONE else View.VISIBLE
         if (keyword.isNotBlank()) loadResults(reset = true)
     }
 
     private fun styleTabs() {
         tabAll.isSelected = tab == 0
-        tabMedia.isSelected = tab == 1
-        tabVideo.isSelected = tab == 2
+        tabBangumi.isSelected = tab == 1
+        tabMedia.isSelected = tab == 2
+        tabVideo.isSelected = tab == 3
     }
 
     private fun setSort(i: Int) {
@@ -248,7 +254,7 @@ class SearchActivity : Activity() {
     }
 
     private fun loadMore() {
-        if (loading || !hasMore || keyword.isBlank() || tab == 1) return
+        if (loading || !hasMore || keyword.isBlank() || tab == 1 || tab == 2) return
         loadResults(reset = false)
     }
 
@@ -259,6 +265,7 @@ class SearchActivity : Activity() {
             loading = false
             page = 1
             hasMore = true
+            resultsRetainer.reset(0)
             results.clear()
             resultsAdapter.setAll(emptyList())
         }
@@ -273,6 +280,8 @@ class SearchActivity : Activity() {
                 val list: List<VideoItem>
                 var videoCount = 0
                 if (curTab == 1) {
+                    list = Api.searchPgc(kw, bangumiOnly = true)
+                } else if (curTab == 2) {
                     list = Api.searchPgc(kw)
                 } else if (curTab == 0) {
                     // 综合：影视（番剧/电影）置前 + 视频结果
@@ -309,7 +318,7 @@ class SearchActivity : Activity() {
                     results.addAll(list)
                     resultsAdapter.addAll(list)
                 }
-                if (curTab == 1) {
+                if (curTab == 1 || curTab == 2) {
                     hasMore = false
                 } else {
                     hasMore = videoCount >= 15
@@ -326,17 +335,40 @@ class SearchActivity : Activity() {
     }
 
     private fun onResultClick(item: VideoItem) {
-        if (tab == 1 || item.kind == 1) {
-            // 影视结果：用其标题搜索视频
-            query = item.title
-            updateQueryText()
-            setTab(2)
-            keyword = item.title
-            loadResults(reset = true)
+        if (item.kind == 1 && item.seasonId > 0L) {
+            openSeason(item)
             return
         }
         val idx = results.indexOfFirst { it.bvid == item.bvid }
         FeedActivity.start(this, results, if (idx >= 0) idx else 0, "搜索：" + keyword)
+    }
+
+    /** 番剧 / 影视结果：拉取整季剧集后进入全屏播放 */
+    private fun openSeason(item: VideoItem) {
+        val sid = item.seasonId
+        scope.launch {
+            try {
+                val eps = kotlinx.coroutines.withContext(Dispatchers.IO) { Api.pgcEpisodes(sid) }
+                if (eps.isEmpty()) {
+                    tvStatus.text = "没有可播放的剧集"
+                    return@launch
+                }
+                var start = 0
+                var best = 0L
+                eps.forEachIndexed { i, e ->
+                    val p = if (e.bvid.isNotEmpty()) com.mmo306.mybbtv.Prefs.progressOf(e.bvid) else 0L
+                    if (p > best) {
+                        best = p
+                        start = i
+                    }
+                }
+                FeedActivity.start(this@SearchActivity, eps.take(400), start.coerceIn(0, eps.size - 1), item.title)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                tvStatus.text = "番剧加载失败：" + (e.message ?: "网络异常")
+            }
+        }
     }
 
     override fun onResume() {

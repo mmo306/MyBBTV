@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -61,7 +62,7 @@ class SettingsActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun addRow(title: String, summary: String, onClick: (() -> Unit)?) {
+    private fun addRow(title: String, summary: String, iconRes: Int = 0, onClick: (() -> Unit)?) {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setBackgroundResource(R.drawable.bg_list_item)
@@ -74,7 +75,21 @@ class SettingsActivity : Activity() {
         t.setTextColor(Color.parseColor("#FFF2EDE8"))
         t.textSize = 18f
         t.setTypeface(null, Typeface.BOLD)
-        box.addView(t)
+        if (iconRes != 0) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = android.view.Gravity.CENTER_VERTICAL
+            val iv = ImageView(this)
+            iv.setImageResource(iconRes)
+            iv.setColorFilter(Color.parseColor("#FFF2EDE8"))
+            row.addView(iv, LinearLayout.LayoutParams(dp(22), dp(22)))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(8), 0, 0, 0)
+            row.addView(t, lp)
+            box.addView(row)
+        } else {
+            box.addView(t)
+        }
 
         if (summary.isNotBlank()) {
             val s = TextView(this)
@@ -356,6 +371,22 @@ class SettingsActivity : Activity() {
         page = 6
         tvTitle.text = "其它设置"
         clear()
+        addRow(
+            "首页自动全屏",
+            "首页视频列表无操作 N 秒后自动进入全屏播放；填 0 关闭（当前：" +
+                (if (Prefs.autoFullscreenSec <= 0) "关闭" else Prefs.autoFullscreenSec.toString() + " 秒") + "）"
+        ) {
+            input("首页自动全屏（秒）", Prefs.autoFullscreenSec.toString(), "0 = 不自动进入全屏") { v ->
+                val n = v.toIntOrNull()
+                if (n == null || n < 0) {
+                    Toast.makeText(this, "请输入 0-120 的数字", Toast.LENGTH_SHORT).show()
+                } else {
+                    Prefs.autoFullscreenSec = n
+                    Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+                }
+                renderOther()
+            }
+        }
         addRow("启用 HTTP/2", "默认关闭（老电视走 HTTP/1.1 更稳）：" + onOff(Prefs.http2)) {
             Prefs.http2 = !Prefs.http2
             renderOther()
@@ -403,7 +434,7 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, "已清除图片缓存", Toast.LENGTH_SHORT).show()
         }
         addRow("关于与致谢", "版本 2.1.3 · 接口逻辑参考 PiliPlus") { showAbout() }
-        addRow("退出登录", if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录") {
+        addRow("退出登录", if (Api.isLogin()) "当前：" + Api.loginName() else "当前未登录", R.drawable.ic_logout) {
             if (Api.isLogin()) {
                 AlertDialog.Builder(this, R.style.AppDialog)
                     .setTitle("退出登录")

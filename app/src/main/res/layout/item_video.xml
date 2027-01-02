@@ -10,10 +10,10 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <FrameLayout
+        <com.mmo306.mybbtv.ui.CoverBox
             android:id="@+id/coverBox"
             android:layout_width="match_parent"
-            android:layout_height="135dp"
+            android:layout_height="wrap_content"
             android:background="@drawable/bg_cover"
             android:clipToOutline="true"
             android:foreground="@drawable/card_fg">
@@ -38,7 +38,7 @@
                 android:paddingBottom="1dp"
                 android:textColor="#FFFFFFFF"
                 android:textSize="11sp" />
-        </FrameLayout>
+        </com.mmo306.mybbtv.ui.CoverBox>
 
         <TextView
             android:id="@+id/title"

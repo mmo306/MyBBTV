@@ -17,7 +17,8 @@ import com.mmo306.mybbtv.model.VideoItem
 /** 搜索结果网格用的卡片适配器 */
 class VideoAdapter(
     private val items: MutableList<VideoItem>,
-    private val onClick: (VideoItem) -> Unit
+    private val onClick: (VideoItem) -> Unit,
+    private val onFocus: ((Int) -> Unit)? = null
 ) : RecyclerView.Adapter<VideoAdapter.VH>() {
 
     class VH(val view: View) : RecyclerView.ViewHolder(view) {
@@ -37,13 +38,15 @@ class VideoAdapter(
         )
         lp.setMargins(m, m, m, m)
         v.layoutParams = lp
+        val vh = VH(v)
         v.setOnFocusChangeListener { view, focused ->
             view.isSelected = focused
             val s = if (focused) 1.06f else 1f
             view.animate().scaleX(s).scaleY(s).setDuration(120).start()
             view.translationZ = if (focused) 12f else 0f
+            if (focused) onFocus?.invoke(vh.bindingAdapterPosition)
         }
-        return VH(v)
+        return vh
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
@@ -63,17 +66,6 @@ class VideoAdapter(
         holder.badge.text = b
         holder.badge.visibility = if (b.isEmpty()) View.GONE else View.VISIBLE
         holder.view.setOnClickListener { onClick(item) }
-        holder.view.post {
-            val w = holder.view.width
-            if (w > 0) {
-                val lp = holder.coverBox.layoutParams
-                val h = w * 9 / 16
-                if (lp.height != h) {
-                    lp.height = h
-                    holder.coverBox.layoutParams = lp
-                }
-            }
-        }
     }
 
     override fun getItemCount(): Int = items.size

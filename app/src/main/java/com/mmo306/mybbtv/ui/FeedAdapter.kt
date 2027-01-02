@@ -93,6 +93,7 @@ class FeedAdapter(
         val btnLater: TextView = view.findViewById(R.id.btnLater)
         val btnDanmaku: TextView = view.findViewById(R.id.btnDanmaku)
         val rvRelated: RecyclerView = view.findViewById(R.id.rvRelated)
+        val stripBox: View = view.findViewById(R.id.stripBox)
         val upHeader: View = view.findViewById(R.id.upHeader)
         val tvUpTag: TextView = view.findViewById(R.id.tvUpTag)
         val tvUpTitle: TextView = view.findViewById(R.id.tvUpTitle)
@@ -232,7 +233,13 @@ class FeedAdapter(
             }
         }
         val meta = ArrayList<String>()
-        meta.add("@" + item.ownerName.ifBlank { "UP主" })
+        if (item.kind == 2 && item.ownerName.isBlank()) {
+            meta.add(item.subtitle.ifBlank { "番剧" })
+        } else if (item.kind == 1) {
+            meta.add(if (item.subtitle.isNotBlank()) item.subtitle else "番剧")
+        } else {
+            meta.add("@" + item.ownerName.ifBlank { "UP主" })
+        }
         if (item.viewCount > 0) meta.add(formatCount(item.viewCount) + "播放")
         if (Prefs.showViewers && item.viewers.isNotBlank()) {
             meta.add(item.viewers + "人正在看")
@@ -279,47 +286,38 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
     }
 
     private var rvRef: RecyclerView? = null
+    private var retainer: FocusRetainer? = null
 
     fun attachRv(rv: RecyclerView) {
         rvRef = rv
+        retainer = FocusRetainer(rv)
     }
 
     fun setAll(list: List<VideoItem>, current: String) {
         // 保留横条滚动位置与焦点，避免数据刷新把横条回滚到第一个
         val rv = rvRef
         var focusPos = -1
-        var hadFocus = false
         var firstVisible = -1
         if (rv != null) {
             val f = rv.findFocus()
             if (f != null) {
                 val p = rv.getChildAdapterPosition(f)
-                if (p >= 0) {
-                    focusPos = p
-                    hadFocus = true
-                }
+                if (p >= 0) focusPos = p
             }
             val lm = rv.layoutManager as? LinearLayoutManager
             firstVisible = lm?.findFirstVisibleItemPosition() ?: -1
         }
+        retainer?.reset(0, 80)
         items.clear()
         items.addAll(list)
         currentBvid = current
         notifyDataSetChanged()
         if (rv != null && items.isNotEmpty()) {
-            val target = if (focusPos >= 0) focusPos else firstVisible
-            if (target > 0) {
-                rv.post {
-                    if (hadFocus) {
-                        rv.findViewHolderForAdapterPosition(target.coerceIn(0, items.size - 1))?.itemView?.requestFocus()
-                    } else {
-                        rv.scrollToPosition(target.coerceIn(0, items.size - 1))
-                    }
-                }
-            } else if (hadFocus && focusPos >= 0) {
-                rv.post {
-                    rv.findViewHolderForAdapterPosition(focusPos.coerceIn(0, items.size - 1))?.itemView?.requestFocus()
-                }
+            if (focusPos >= 0) {
+                retainer?.refocus(focusPos.coerceIn(0, items.size - 1), 60)
+            } else if (firstVisible > 0) {
+                val target = firstVisible.coerceIn(0, items.size - 1)
+                rv.post { rv.scrollToPosition(target) }
             }
         }
     }

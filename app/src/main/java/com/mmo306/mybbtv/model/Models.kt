@@ -5,6 +5,7 @@ import java.io.Serializable
 data class VideoItem(
     val kind: Int = 0,
     val seasonId: Long = 0,
+    val epId: Long = 0,
     val bvid: String = "",
     val aid: Long = 0,
     val cid: Long = 0,

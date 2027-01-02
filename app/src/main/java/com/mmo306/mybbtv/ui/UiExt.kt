@@ -2,10 +2,15 @@ package com.mmo306.mybbtv.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
 import android.view.View
+import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -30,6 +35,42 @@ fun Activity.fitSystemBars() {
             insets
         }
         ViewCompat.requestApplyInsets(root)
+    } catch (_: Exception) {
+    }
+}
+
+/** 手机（小屏）设备：最小宽度 < 600dp */
+fun Context.isPhoneDevice(): Boolean {
+    return try {
+        val cfg = resources.configuration
+        val sw = cfg.smallestScreenWidthDp
+        if (sw > 0) sw < 600
+        else {
+            val dm = resources.displayMetrics
+            Math.min(dm.widthPixels, dm.heightPixels) / dm.density < 600
+        }
+    } catch (_: Exception) {
+        false
+    }
+}
+
+/** 真全屏：隐藏状态栏/导航栏，允许画到刘海区（手机播放时不再出现大黑边） */
+fun Activity.immersiveFullscreen() {
+    try {
+        val w = window
+        if (Build.VERSION.SDK_INT >= 28) {
+            val lp = w.attributes
+            lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            w.attributes = lp
+        }
+        w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        WindowCompat.setDecorFitsSystemWindows(w, false)
+        val ctrl = WindowInsetsControllerCompat(w, w.decorView)
+        ctrl.hide(WindowInsetsCompat.Type.systemBars())
+        ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     } catch (_: Exception) {
     }
 }

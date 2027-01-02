@@ -30,6 +30,12 @@
             android:layout_marginStart="10dp"
             android:text="稍后播放" />
 
+        <TextView
+            android:id="@+id/btnBangumi"
+            style="@style/Pill"
+            android:layout_marginStart="10dp"
+            android:text="追番" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"
@@ -41,6 +47,32 @@
             android:layout_height="wrap_content"
             android:textColor="@color/text_dim"
             android:textSize="14sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="24dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:id="@+id/btnDual"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="4dp"
+            android:text="单栏"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView

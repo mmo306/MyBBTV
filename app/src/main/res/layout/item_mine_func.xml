@@ -11,15 +11,15 @@
     android:paddingTop="20dp"
     android:paddingBottom="20dp">
 
-    <TextView
+    <ImageView
         android:id="@+id/icon"
         android:layout_width="46dp"
         android:layout_height="46dp"
         android:background="@drawable/bg_action"
-        android:gravity="center"
-        android:textColor="#FFFFFFFF"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:contentDescription="@null"
+        android:padding="11dp"
+        android:scaleType="fitCenter"
+        android:tint="@color/func_icon" />
 
     <TextView
         android:id="@+id/label"

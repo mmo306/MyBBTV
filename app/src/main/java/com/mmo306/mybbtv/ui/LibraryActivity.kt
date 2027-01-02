@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mmo306.mybbtv.R
@@ -31,7 +32,10 @@ class LibraryActivity : Activity() {
     private lateinit var btnHistory: TextView
     private lateinit var btnFav: TextView
     private lateinit var btnLater: TextView
+    private lateinit var btnBangumi: TextView
+    private lateinit var btnDual: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var listRetainer: FocusRetainer
     private val items = ArrayList<VideoItem>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -59,7 +63,21 @@ class LibraryActivity : Activity() {
         btnHistory = findViewById(R.id.btnHistory)
         btnFav = findViewById(R.id.btnFav)
         btnLater = findViewById(R.id.btnLater)
+        btnBangumi = findViewById(R.id.btnBangumi)
+        btnDual = findViewById(R.id.btnDual)
         tvStatus = findViewById(R.id.tvLibraryStatus)
+
+        val tabColors = resources.getColorStateList(R.color.library_tab_text, theme)
+        btnHistory.setTextColor(tabColors)
+        btnFav.setTextColor(tabColors)
+        btnLater.setTextColor(tabColors)
+        btnBangumi.setTextColor(tabColors)
+        btnDual.setOnClickListener {
+            com.mmo306.mybbtv.Prefs.libraryDual = !com.mmo306.mybbtv.Prefs.libraryDual
+            applyDual()
+            listRetainer.refocus(lastListPos, 60)
+        }
+        applyDual()
 
         listAdapter = ListAdapter(
             items,
@@ -67,17 +85,28 @@ class LibraryActivity : Activity() {
             { pos -> if (pos >= 0) lastListPos = pos },
             { pos ->
                 if (pos in items.indices) {
-                    val t = when (mode) {
-                        0 -> "历史"
-                        1 -> curFolderTitle.ifEmpty { "收藏" }
-                        else -> "稍后播放"
+                    val it = items[pos]
+                    if (it.kind == 1 && it.seasonId > 0L) {
+                        openSeason(it)
+                    } else {
+                        val t = when (mode) {
+                            0 -> "历史"
+                            1 -> curFolderTitle.ifEmpty { "收藏" }
+                            3 -> "追番"
+                            else -> "稍后播放"
+                        }
+                        val src = when (mode) {
+                            0 -> "history"
+                            1 -> "fav_" + curFolderId
+                            2 -> "later"
+                            else -> ""
+                        }
+                        if (src.isEmpty()) {
+                            FeedActivity.start(this, items, pos, t)
+                        } else {
+                            FeedActivity.startFromSource(this, src, it, pos, t)
+                        }
                     }
-                    val src = when (mode) {
-                        0 -> "history"
-                        1 -> "fav_" + curFolderId
-                        else -> "later"
-                    }
-                    FeedActivity.startFromSource(this, src, items[pos], pos, t)
                 }
             },
             { item -> historyMeta(item) },
@@ -89,13 +118,21 @@ class LibraryActivity : Activity() {
         rvList.adapter = listAdapter
         rvList.itemAnimator = null
         rvList.overScrollMode = View.OVER_SCROLL_NEVER
+        listRetainer = FocusRetainer(rvList)
         btnHistory.setOnClickListener { load(0) }
         btnFav.setOnClickListener { chooseFolder() }
         btnLater.setOnClickListener { load(2) }
+        btnBangumi.setOnClickListener { load(3) }
         load(0)
     }
 
     private fun historyMeta(item: VideoItem): String {
+        if (mode == 3) {
+            val parts = ArrayList<String>()
+            if (item.subtitle.isNotBlank()) parts.add(item.subtitle)
+            if (item.viewCount > 0) parts.add(item.viewCount.toString() + "播放")
+            return parts.joinToString(" · ")
+        }
         if (mode != 0) {
             val parts = ArrayList<String>()
             if (item.ownerName.isNotBlank()) parts.add(item.ownerName)
@@ -141,13 +178,50 @@ class LibraryActivity : Activity() {
 
     private fun selectTab(m: Int) {
         mode = m
-        btnHistory.setTextColor(if (m == 0) pink else dim)
-        btnFav.setTextColor(if (m == 1) pink else dim)
-        btnLater.setTextColor(if (m == 2) pink else dim)
+        btnHistory.isSelected = m == 0
+        btnFav.isSelected = m == 1
+        btnLater.isSelected = m == 2
+        btnBangumi.isSelected = m == 3
+    }
+
+    private fun applyDual() {
+        val dual = com.mmo306.mybbtv.Prefs.libraryDual
+        btnDual.text = if (dual) "双栏" else "单栏"
+        btnDual.isSelected = dual
+        rvList.layoutManager = if (dual) GridLayoutManager(this, 2) else LinearLayoutManager(this)
+    }
+
+    private fun openSeason(item: VideoItem) {
+        val sid = item.seasonId
+        if (sid <= 0L) return
+        job = scope.launch {
+            try {
+                val eps = kotlinx.coroutines.withContext(Dispatchers.IO) { Api.pgcEpisodes(sid) }
+                if (eps.isEmpty()) {
+                    tvStatus.text = "没有可播放的剧集"
+                    return@launch
+                }
+                var start = 0
+                var best = 0L
+                eps.forEachIndexed { i, e ->
+                    val p = if (e.bvid.isNotEmpty()) com.mmo306.mybbtv.Prefs.progressOf(e.bvid) else 0L
+                    if (p > best) {
+                        best = p
+                        start = i
+                    }
+                }
+                FeedActivity.start(this@LibraryActivity, eps.take(400), start.coerceIn(0, eps.size - 1), item.title)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                tvStatus.text = "番剧加载失败：" + (e.message ?: "网络异常")
+            }
+        }
     }
 
     private fun clearList(status: String) {
         job?.cancel()
+        listRetainer.reset(0)
         lastListPos = 0
         items.clear()
         listAdapter.notifyDataSetChanged()
@@ -161,12 +235,17 @@ class LibraryActivity : Activity() {
         job = scope.launch {
             try {
                 if (m != 0 && !Api.isLogin()) {
-                    tvStatus.text = if (m == 1) "登录后可查看收藏" else "登录后可查看稍后再看"
+                    tvStatus.text = when (m) {
+                        1 -> "登录后可查看收藏"
+                        3 -> "登录后可查看追番"
+                        else -> "登录后可查看稍后再看"
+                    }
                     return@launch
                 }
                 when (m) {
                     0 -> loadHistoryAll()
                     2 -> loadLaterAll()
+                    3 -> loadBangumiAll()
                     else -> loadFavAll()
                 }
             } catch (e: CancellationException) {
@@ -283,6 +362,22 @@ class LibraryActivity : Activity() {
         )
     }
 
+    /** 追番（B站追番列表） */
+    private suspend fun loadBangumiAll() {
+        val mid = Api.loginMid()
+        if (mid <= 0L) {
+            tvStatus.text = "登录后可查看追番"
+            return
+        }
+        loadPagedCached(
+            cacheName = "follow_bangumi",
+            pageSize = 24,
+            fetch = { p -> Api.bangumiFollowList(mid, p, 24) },
+            emptyText = "还没有追番",
+            statusText = { n -> "共追了 " + n + " 部番" }
+        )
+    }
+
     /** 收藏夹 */
     private suspend fun loadFavAll() {
         val fid = curFolderId
@@ -352,13 +447,14 @@ class LibraryActivity : Activity() {
 
     private fun isOnTabBar(): Boolean {
         val f = currentFocus ?: return false
-        return f === btnHistory || f === btnFav || f === btnLater
+        return f === btnHistory || f === btnFav || f === btnLater || f === btnBangumi
     }
 
     private fun focusCurrentTab() {
         when (mode) {
             0 -> btnHistory
             1 -> btnFav
+            3 -> btnBangumi
             else -> btnLater
         }.requestFocus()
     }

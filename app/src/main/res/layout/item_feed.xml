@@ -312,6 +312,14 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/stripBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="vertical">
+
+            <LinearLayout
                 android:id="@+id/upHeader"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -359,6 +367,7 @@
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:overScrollMode="never" />
+            </LinearLayout>
         </LinearLayout>
     </FrameLayout>
 

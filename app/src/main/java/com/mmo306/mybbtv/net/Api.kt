@@ -110,6 +110,12 @@ object Api {
     fun loginMid(): Long = prefs.getLong("mid", 0L)
     fun loginFace(): String = prefs.getString("face", "") ?: ""
     fun loginLevel(): String = prefs.getString("level", "") ?: ""
+    fun loginLevelInt(): Int = loginLevel().toIntOrNull() ?: 0
+
+    /** 会员类型：0 无 1 月度大会员 2 年度大会员 */
+    fun loginVipType(): Int = prefs.getInt("vip_type", 0)
+    fun loginVipStatus(): Int = prefs.getInt("vip_status", 0)
+    fun loginVipLabel(): String = prefs.getString("vip_label", "") ?: ""
 
     fun logout() {
         CookieStore.clear()
@@ -218,6 +224,9 @@ object Api {
             .putString("face", if (login) d.str("face") else "")
             .putString("level", if (login) d.obj("level_info").int("current_level").toString() else "")
             .putLong("mid", if (login) d.long("mid") else 0L)
+            .putInt("vip_type", if (login) d.int("vipType") else 0)
+            .putInt("vip_status", if (login) d.int("vipStatus") else 0)
+            .putString("vip_label", if (login) d.obj("vip_label").str("text") else "")
             .apply()
         return r
     }
@@ -1028,9 +1037,9 @@ object Api {
     }
 
     /** 搜索影视（番剧 / 影视） */
-    suspend fun searchPgc(keyword: String): List<VideoItem> {
+    suspend fun searchPgc(keyword: String, bangumiOnly: Boolean = false): List<VideoItem> {
         val out = ArrayList<VideoItem>()
-        for (t in listOf("media_bangumi", "media_ft")) {
+        for (t in if (bangumiOnly) listOf("media_bangumi") else listOf("media_bangumi", "media_ft")) {
             try {
                 val r = api(
                     "https://api.bilibili.com", "/x/web-interface/wbi/search/type",
@@ -1069,6 +1078,141 @@ object Api {
         return out
     }
 
+    // ---------------- 番剧 / 影视 ----------------
+
+    private fun parsePgcEpisode(j: JsonObject, seasonId: Long, seasonTitle: String, seasonCover: String): VideoItem? {
+        val epId = j.long("id").let { if (it > 0) it else j.long("ep_id") }
+        if (epId <= 0L) return null
+        val lt = j.str("long_title")
+        val st = j.str("title")
+        val durMs = j.long("duration")
+        val cover = fixCover(j.str("cover")).ifEmpty { seasonCover }
+        return VideoItem(
+            kind = 2,
+            seasonId = seasonId,
+            epId = epId,
+            bvid = j.str("bvid"),
+            aid = j.long("aid"),
+            cid = j.long("cid"),
+            title = if (lt.isNotBlank()) lt else st,
+            cover = cover,
+            durationSec = if (durMs > 100000L) durMs / 1000 else durMs,
+            subtitle = seasonTitle,
+            badge = j.str("badge").ifEmpty { seasonTitle }
+        )
+    }
+
+    /** 番剧 / 影视排行：seasonType 1 番剧 4 国创 2 电影 3 纪录片 5 电视剧 */
+    suspend fun pgcRank(seasonType: Int = 1, day: Int = 3): List<VideoItem> {
+        val r = api(
+            "https://api.bilibili.com", "/pgc/web/rank/list",
+            linkedMapOf("day" to day.toString(), "season_type" to seasonType.toString()),
+            signed = true
+        )
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "请求错误" })
+        val arr = r.obj("result").arr("list")
+        val out = ArrayList<VideoItem>()
+        for (j in arr.objects()) {
+            val url = j.str("url")
+            val sid = Regex("ss(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
+                ?: j.long("season_id").takeIf { it > 0L }
+                ?: 0L
+            val title = j.str("title").replace(Regex("<[^>]+>"), "")
+            val parts = ArrayList<String>()
+            val stat = j.obj("stat")
+            if (stat.long("follow") > 0) parts.add(formatCount(stat.long("follow")) + "追番")
+            if (stat.long("view") > 0) parts.add(formatCount(stat.long("view")) + "播放")
+            out.add(
+                VideoItem(
+                    kind = 1,
+                    seasonId = sid,
+                    title = title,
+                    cover = fixCover(j.str("cover")),
+                    subtitle = parts.joinToString(" · "),
+                    badge = j.obj("new_ep").str("index_show").ifEmpty { "番剧" },
+                    ownerName = j.str("subTitle").ifEmpty { "" }
+                )
+            )
+        }
+        return out
+    }
+
+    /** 番剧 / 影视详情：返回该季全部剧集 */
+    suspend fun pgcEpisodes(seasonId: Long): List<VideoItem> {
+        if (seasonId <= 0L) return emptyList()
+        val r = api("https://api.bilibili.com", "/pgc/view/web/season", mapOf("season_id" to seasonId.toString()))
+        if (r.int("code") != 0) throw IOException(r.str("message").ifEmpty { "获取番剧信息失败" })
+        val res = r.obj("result")
+        val title = res.str("title")
+        val cover = fixCover(res.str("cover"))
+        val out = ArrayList<VideoItem>()
+        val main = res.obj("main_section").arr("episodes")
+        val eps = if (main.size() > 0) main else res.arr("episodes")
+        for (j in eps.objects()) {
+            parsePgcEpisode(j, seasonId, title, cover)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    /** 番剧 / 影视播放地址（优先 v2 接口，失败回退 wbi playurl） */
+    suspend fun pgcPlay(epId: Long, cid: Long, qn: Int, useDurl: Boolean = false): PlayData {
+        val params = linkedMapOf(
+            "ep_id" to epId.toString(),
+            "cid" to cid.toString(),
+            "qn" to qn.toString(),
+            "fnval" to (if (useDurl) "0" else "4048"),
+            "fnver" to "0",
+            "fourk" to "1"
+        )
+        if (!useDurl) {
+            params["try_look"] = "1"
+            params["from_client"] = "BROWSER"
+            params["drm_tech_type"] = "0"
+            params["web_location"] = "1315873"
+        }
+        var root: JsonObject? = null
+        try {
+            root = api("https://api.bilibili.com", "/pgc/player/web/v2/playurl", params, signed = true)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+        if (root == null || root.int("code") != 0) {
+            val p2 = linkedMapOf("ep_id" to epId.toString(), "cid" to cid.toString(), "qn" to qn.toString(), "fnval" to (if (useDurl) "0" else "4048"), "fnver" to "0", "fourk" to "1")
+            root = api("https://api.bilibili.com", "/x/player/wbi/playurl", p2, signed = true)
+        }
+        com.mmo306.mybbtv.AppLog.d("Api.pgcPlay", "ep=" + epId + " cid=" + cid + " qn=" + qn + " durl=" + useDurl + " code=" + root.int("code") + " msg=" + root.str("message"))
+        return parsePlayData(root, qn, useDurl)
+    }
+
+    /** 追番列表（type=1 番剧 4 国创；follow_status=0 全部） */
+    suspend fun bangumiFollowList(vmid: Long, pn: Int, ps: Int = 24): List<VideoItem> {
+        if (vmid <= 0L) return emptyList()
+        val r = api(
+            "https://api.bilibili.com", "/x/space/bangumi/follow/list",
+            linkedMapOf("vmid" to vmid.toString(), "type" to "1", "follow_status" to "0", "pn" to pn.toString(), "ps" to ps.toString(), "order" to "follow"),
+            signed = true
+        )
+        if (r.int("code") != 0) return emptyList()
+        val out = ArrayList<VideoItem>()
+        for (j in r.obj("data").arr("list").objects()) {
+            val sid = j.long("season_id")
+            val title = j.str("title")
+            out.add(
+                VideoItem(
+                    kind = 1,
+                    seasonId = sid,
+                    title = title,
+                    cover = fixCover(j.str("cover")),
+                    subtitle = j.obj("new_ep").str("index_show").ifEmpty { j.str("evaluate") },
+                    badge = j.obj("new_ep").str("index_show").ifEmpty { "追番" },
+                    viewCount = j.obj("stat").long("view")
+                )
+            )
+        }
+        return out
+    }
+
     // ---------------- play url ----------------
 
     suspend fun play(bvid: String, cid: Long, qn: Int, useDurl: Boolean = false): PlayData {
@@ -1096,6 +1240,25 @@ object Api {
         if (root.int("code") != 0 || data.size() == 0) {
             throw IOException(root.str("message").ifEmpty { "获取播放地址失败" })
         }
+        return parsePlayData(root, qn, useDurl)
+    }
+
+    /** 解析 playurl 返回（data / result 两种结构） */
+    private fun parsePlayData(root: JsonObject, qn: Int, useDurl: Boolean): PlayData {
+        var data = when {
+            root.has("result") && root.get("result").isJsonObject -> root.obj("result")
+            root.has("data") && root.get("data").isJsonObject -> root.obj("data")
+            else -> JsonObject()
+        }
+        // 番剧 v2 接口把播放地址放在 result.video_info 里
+        if (data.has("video_info") && data.get("video_info").isJsonObject) {
+            val vi = data.obj("video_info")
+            if (vi.size() > 0) data = vi
+        }
+        if (root.int("code") != 0 && data.size() == 0) {
+            throw IOException(root.str("message").ifEmpty { "获取播放地址失败" })
+        }
+        if (data.size() == 0) throw IOException(root.str("message").ifEmpty { "获取播放地址失败" })
 
         val qArr = data.arr("accept_quality")
         val dArr = data.arr("accept_description")
