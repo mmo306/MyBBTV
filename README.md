@@ -85,6 +85,28 @@ Bilibili third-party Android TV client, bilibili TV app, danmaku, SponsorBlock, 
 <br/>
 <br/>
 
+## ☕ 支持 MyBB TV
+
+MyBB TV 完全免费，没有广告，也没有跟踪，是我用自己的时间修改和维护的。如果你喜欢，请我喝杯咖啡，可以帮助我继续改进它。谢谢！
+
+<a href="https://afdian.com/a/mmo306"><img src="assets/screenshots/afdian.png" width="260" alt="Buy me a coffee" /></a>
+
+<br/>
+
+## 同作者其他作品
+
+<table>
+  <tr>
+    <td width="150" align="center"><a href="https://github.com/mmo306/lanproxy"><img src="assets/screenshots/lanproxy_icon.png" width="110" alt="lanproxy" /></a></td>
+    <td>
+      <a href="https://github.com/mmo306/lanproxy"><b>lanproxy</b></a><br/>
+      Android 局域网 HTTP 代理切换工具：支持 Root / Shizuku / 无线调试 / 远程 ADB 授权，免 Root 改 WiFi 代理，纯 Java 全架构通用（TV / 盒子 / 手机）。
+    </td>
+  </tr>
+</table>
+
+<br/>
+
 ## Star History
 
 <a href="https://star-history.dera.page/#mmo306/MyBBTV&Date">
