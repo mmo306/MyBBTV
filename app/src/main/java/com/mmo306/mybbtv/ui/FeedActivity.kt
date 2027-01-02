@@ -200,6 +200,10 @@ class FeedActivity : Activity() {
     private var pressedKind = -1
     private var btnLongFired = false
     private var stripCycle = -1
+    /** 每个视频记住用户选的横条模式（0 合集 / 1 推荐 / 2 投稿），回来时不再重置 */
+    private val stripModeByBvid = HashMap<String, Int>()
+    /** 相关推荐结果缓存，避免每次切回视频都重新请求/重新加载 */
+    private val relateCache = HashMap<String, List<VideoItem>>()
     private var seasonEpisodes: List<VideoItem> = emptyList()
     private var seasonTitle = ""
     private var seekHoldDir = 0
@@ -1133,10 +1137,24 @@ class FeedActivity : Activity() {
         holder.progressAlways.progress = 0
         syncAdapterState()
         adapter.bindInfo(holder, item)
+        showCachedStrip(holder, item)
         // 快速连续切换时防抖，避免频繁重建解码器造成卡死
         handler.removeCallbacks(startPlayRunnable)
         handler.postDelayed(startPlayRunnable, 160)
         maybeLoadMore(pos)
+    }
+
+    /** 切回看过的视频时直接用缓存把横条显示出来，不重新请求也不闪空 */
+    private fun showCachedStrip(holder: FeedAdapter.VH, item: VideoItem) {
+        when (currentStripMode(item)) {
+            0 -> if (seasonEpisodes.isNotEmpty()) showSeasonStrip(holder, item.bvid)
+            1 -> relateCache[item.bvid]?.takeIf { it.isNotEmpty() }?.let {
+                setStrip(holder, item.bvid, it, isUp = false)
+            }
+            else -> upCache[item.ownerMid]?.takeIf { it.isNotEmpty() }?.let {
+                setStrip(holder, item.bvid, it, isUp = true)
+            }
+        }
     }
 
     private fun currentSeasonItem(): VideoItem? {
@@ -1200,6 +1218,7 @@ class FeedActivity : Activity() {
 
     private fun currentStripMode(item: VideoItem): Int {
         if (stripCycle != -1) return stripCycle
+        stripModeByBvid[item.bvid]?.let { stripCycle = it; return it }
         val hasSeason = seasonEpisodes.size > 1 && seasonEpisodes.any { it.bvid == item.bvid }
         stripCycle = when {
             Prefs.stripMode == 1 -> 2
@@ -1700,6 +1719,11 @@ class FeedActivity : Activity() {
 
     /** UP 主投稿接口被风控时，回落到相关推荐（force=true 时即使处于投稿模式也显示回落内容） */
     private fun fallbackRelated(holder: FeedAdapter.VH, bvid: String, force: Boolean = false) {
+        val cached = relateCache[bvid]
+        if (cached != null && cached.isNotEmpty() && items.getOrNull(currentPos)?.bvid == bvid) {
+            setStrip(holder, bvid, cached, isUp = false)
+            return
+        }
         relateJob?.cancel()
         relateJob = scope.launch {
             val list = try {
@@ -1709,7 +1733,8 @@ class FeedActivity : Activity() {
             } catch (_: Exception) {
                 emptyList()
             }
-            if (items.getOrNull(currentPos)?.bvid == bvid && (force || Prefs.stripMode == 0)) {
+            if (items.getOrNull(currentPos)?.bvid == bvid && (force || Prefs.stripMode == 0 || stripModeByBvid[bvid] == 1)) {
+                if (list.isNotEmpty()) relateCache[bvid] = list
                 setStrip(holder, bvid, list, isUp = false)
             }
         }
@@ -1722,6 +1747,14 @@ class FeedActivity : Activity() {
             holder.upHeader.visibility = View.GONE
             return
         }
+        if (holder.relatedAdapter.matches(list, bvid)) {
+            // 内容没变就不重设列表，避免每次显示都重新加载/闪一下
+            holder.rvRelated.visibility = View.VISIBLE
+            holder.upHeader.visibility = View.VISIBLE
+            updateStripTag(holder)
+            holder.stripBox.post { updateStripExpand() }
+            return
+        }
         holder.relatedAdapter.setAll(list, bvid)
         holder.rvRelated.visibility = View.VISIBLE
         holder.upHeader.visibility = View.VISIBLE
@@ -1732,6 +1765,7 @@ class FeedActivity : Activity() {
         } else {
             holder.tvUpTitle.text = if (Prefs.stripMode == 1) "相关推荐（UP 投稿暂不可用，已回落）" else "相关推荐"
         }
+        holder.stripBox.post { updateStripExpand() }
     }
 
     // ---------------- 互动 ----------------
@@ -1878,6 +1912,7 @@ class FeedActivity : Activity() {
                 m = if (hasSeason && seasonEpisodes.isNotEmpty()) (m + 1) % 3 else if (m == 1) 2 else 1
                 if (m == 0 && seasonEpisodes.isEmpty()) m = 1
                 stripCycle = m
+                stripModeByBvid[it.bvid] = m
                 Prefs.stripMode = if (m == 2) 1 else 0
                 h.tvUpTag.text = when (m) { 0 -> "合集"; 1 -> "推荐"; else -> "投稿" }
                 when (m) {
@@ -1897,6 +1932,7 @@ class FeedActivity : Activity() {
                 Prefs.stripMode = 1
                 val h = activeHolder() ?: return
                 val it = items.getOrNull(currentPos) ?: return
+                stripModeByBvid[it.bvid] = 2
                 updateStripTag(h)
                 loadStrip(h, it)
                 showHint("横条：UP 主投稿")
@@ -2698,16 +2734,25 @@ class FeedActivity : Activity() {
         // 只有焦点真正在视频封面列表里才展开；聚焦到标题栏不算，保持收起（露出标题）
         val inStrip = f != null && isInside(h.rvRelated, f)
         val want = inStrip || stripHeld
-        if (want == stripExpanded) return
-        stripExpanded = want
         val box = h.stripBox
         if (box.height <= 0) {
-            box.post { if (overlayVisible) { stripExpanded = !want; updateStripExpand() } }
+            if (want != stripExpanded) {
+                stripExpanded = want
+                box.post { if (overlayVisible) { stripExpanded = !want; updateStripExpand() } }
+            }
             return
         }
         val peek = stripPeekHeight(h)
         val target = if (want) 0f else (box.height - peek).coerceAtLeast(0).toFloat()
-        box.animate().translationY(target).setDuration(180).start()
+        if (want != stripExpanded) {
+            stripExpanded = want
+            box.animate().translationY(target).setDuration(180).start()
+        } else if (!want) {
+            // 收起时标题栏高度可能变了（刚设置完横条），重新对齐露出的高度
+            if (kotlin.math.abs(box.translationY - target) > 1f && box.animation == null) {
+                box.translationY = target
+            }
+        }
     }
 
     private fun resetStripState(h: FeedAdapter.VH) {

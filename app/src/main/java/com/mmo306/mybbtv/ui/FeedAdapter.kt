@@ -322,6 +322,15 @@ class UpVideoAdapter(private val onClick: (Int) -> Unit) : RecyclerView.Adapter<
         }
     }
 
+    /** 当前适配器展示的是否就是这份列表（同顺序同当前项），用来跳过重复加载 */
+    fun matches(list: List<VideoItem>, current: String): Boolean {
+        if (current != currentBvid || items.size != list.size) return false
+        for (i in items.indices) {
+            if (items[i].bvid != list[i].bvid) return false
+        }
+        return true
+    }
+
     fun setCurrent(bvid: String) {
         if (bvid == currentBvid) return
         val oldIdx = items.indexOfFirst { it.bvid == currentBvid }
