@@ -168,13 +168,13 @@ object Updater {
         }
         val tv = TextView(activity).apply {
             text = "正在下载更新 0%"
-            setTextColor(activity.getColor(R.color.text))
+            setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.text))
             textSize = 16f
         }
         val pb = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(activity.getColor(R.color.pink))
+            progressTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(activity, R.color.pink))
         }
         view.addView(tv)
         view.addView(pb, android.widget.LinearLayout.LayoutParams(

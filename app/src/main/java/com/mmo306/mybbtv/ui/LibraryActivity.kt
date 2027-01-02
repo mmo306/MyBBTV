@@ -67,7 +67,7 @@ class LibraryActivity : Activity() {
         btnDual = findViewById(R.id.btnDual)
         tvStatus = findViewById(R.id.tvLibraryStatus)
 
-        val tabColors = resources.getColorStateList(R.color.library_tab_text, theme)
+        val tabColors = androidx.core.content.ContextCompat.getColorStateList(this, R.color.library_tab_text)
         btnHistory.setTextColor(tabColors)
         btnFav.setTextColor(tabColors)
         btnLater.setTextColor(tabColors)

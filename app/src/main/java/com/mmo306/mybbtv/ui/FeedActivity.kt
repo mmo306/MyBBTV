@@ -714,7 +714,7 @@ class FeedActivity : Activity() {
             vh.box.isSelected = sel
             // 用状态选择器着色，避免聚焦高亮被选中/刷新覆盖
             vh.tv.isSelected = sel || focused
-            vh.tv.setTextColor(resources.getColorStateList(R.color.tab_text, theme))
+            vh.tv.setTextColor(androidx.core.content.ContextCompat.getColorStateList(this@FeedActivity, R.color.tab_text))
             vh.tv.setTypeface(null, if (sel) Typeface.BOLD else Typeface.NORMAL)
             vh.underline.visibility = if (sel) View.VISIBLE else View.INVISIBLE
         }
