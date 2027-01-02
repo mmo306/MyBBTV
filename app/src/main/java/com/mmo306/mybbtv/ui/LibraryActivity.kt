@@ -475,6 +475,22 @@ class LibraryActivity : Activity() {
                 }
                 return true
             }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                // 从列表/单双栏按钮往上：回到当前分区自己的标签，而不是按位置落回别的分区
+                val f = currentFocus
+                if (f === btnDual) {
+                    focusCurrentTab()
+                    return true
+                }
+                if (f != null && f.parent === rvList) {
+                    val pos = rvList.getChildAdapterPosition(f)
+                    val cols = if (rvList.layoutManager is GridLayoutManager) 2 else 1
+                    if (pos in 0 until cols && !rvList.canScrollVertically(-1)) {
+                        focusCurrentTab()
+                        return true
+                    }
+                }
+            }
             userTouched = true
         }
         return super.dispatchKeyEvent(event)
