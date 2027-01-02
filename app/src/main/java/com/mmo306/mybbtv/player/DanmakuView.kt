@@ -28,6 +28,8 @@ class DanmakuView @JvmOverloads constructor(
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
     }
 
     private val density = resources.displayMetrics.density
@@ -105,7 +107,7 @@ class DanmakuView @JvmOverloads constructor(
     private fun applyTextSize(ts: Float) {
         fillPaint.textSize = ts
         strokePaint.textSize = ts
-        strokePaint.strokeWidth = ts * 0.16f
+        strokePaint.strokeWidth = ts * 0.07f
     }
 
     val isEmpty: Boolean get() = lines.isEmpty()
