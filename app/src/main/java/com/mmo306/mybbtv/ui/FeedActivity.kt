@@ -3175,7 +3175,8 @@ class FeedActivity : Activity() {
             }
             if (overlayVisible) {
                 if (k == KeyEvent.KEYCODE_BACK) {
-                    hideOverlay()
+                    // 从搜索/历史等列表进来的：控件已显示时再按返回才回到列表界面
+                    if (fromList) finish() else hideOverlay()
                     return true
                 }
                 if (k == KeyEvent.KEYCODE_MENU) {
@@ -3267,7 +3268,8 @@ class FeedActivity : Activity() {
                     return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
-                    if (fromList) finish() else showList()
+                    // 从搜索/历史等列表进来的：第一次返回先唤出播放器控件
+                    if (fromList) showOverlay(false) else showList()
                     return true
                 }
             }
