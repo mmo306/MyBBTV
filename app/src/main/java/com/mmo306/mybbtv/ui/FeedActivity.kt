@@ -916,10 +916,18 @@ class FeedActivity : Activity() {
         if (pos < 0 || pos >= items.size) return
         plList.post {
             plList.scrollToPosition(pos)
-            plList.postDelayed({
-                plList.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus()
-            }, 120)
+            focusListItemRetry(pos, 10)
         }
+    }
+
+    private fun focusListItemRetry(pos: Int, tries: Int) {
+        if (!listVisible) return
+        val vh = plList.findViewHolderForAdapterPosition(pos)
+        if (vh != null) {
+            if (plList.findFocus() !== vh.itemView) vh.itemView.requestFocus()
+            return
+        }
+        if (tries > 0) plList.postDelayed({ focusListItemRetry(pos, tries - 1) }, 40)
     }
 
     private fun onListFocus(pos: Int) {
@@ -1000,9 +1008,15 @@ class FeedActivity : Activity() {
         if (overlayVisible) hideOverlay()
         listVisible = true
         listPanel.visibility = View.VISIBLE
+        // 以当前真正停住的页面为准（快速切视频后立即返回时 currentPos 可能还没更新）
+        val pos = snapPosition().let { if (it >= 0) it else currentPos }.coerceIn(0, items.size - 1)
+        currentPos = pos
+        lastListPos = pos
+        // 重置焦点保护，避免它按旧位置（上一个视频）抢焦点
+        listRetainer.reset(pos, 400)
         listAdapter.notifyDataSetChanged()
         tabAdapter.notifyDataSetChanged()
-        focusListItem(currentPos)
+        focusListItem(pos)
         scheduleAutoFull()
     }
 
